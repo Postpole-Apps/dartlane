@@ -19,7 +19,7 @@ import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.data.ThemeMode
 import com.postpole.dartlane.ui.AppNavHost
 import com.postpole.dartlane.ui.MainViewModel
-import com.postpole.dartlane.ui.theme.TemplateTheme
+import com.postpole.dartlane.ui.theme.DartlaneTheme
 import com.postpole.dartlane.update.InAppUpdate
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            TemplateTheme(darkTheme = dark, dynamicColor = theme.dynamicColor) {
+            DartlaneTheme(darkTheme = dark, dynamicColor = theme.dynamicColor) {
                 AppNavHost(onScreen = viewModel::onScreen)
                 if (updateReady && !dismissed) {
                     AlertDialog(

@@ -24,7 +24,7 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun TemplateTheme(
+fun DartlaneTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,

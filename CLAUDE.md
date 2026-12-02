@@ -1,6 +1,6 @@
-# CLAUDE.md — Postpole Apps Android template
+# CLAUDE.md — Dartlane
 
-This repo is the shared starter for small Android apps built by Postpole Apps. Your data is stored on your device. Every new app is created from it.
+Dartlane is a tiny Android puzzle game (Kotlin, Jetpack Compose). Your data is stored on your device. This repo was created from Postpole-Apps/android-app-template.
 
 ## Rules
 - Work only on the issue you were given. One issue = one branch `issue-<number>` = one PR to `main`. Never push to `main`, never force-push, never merge.
