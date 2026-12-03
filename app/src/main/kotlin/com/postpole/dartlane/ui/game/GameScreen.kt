@@ -17,16 +17,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.postpole.dartlane.R
 
-/** Stub: replaced by the real board in a later issue. [levelId] looks like `p1-007`. */
+/** Stub: replaced by the real board in a later issue. [level] is the plain level number. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GameScreen(levelId: String, onBack: () -> Unit) {
-    val number = levelId.substringAfterLast('-').toIntOrNull() ?: 0
+fun GameScreen(level: Int, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(stringResource(R.string.game_title_format, number), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.game_title_format, level), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

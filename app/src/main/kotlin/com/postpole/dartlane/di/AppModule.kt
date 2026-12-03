@@ -14,7 +14,10 @@ import com.postpole.dartlane.billing.BillingGateway
 import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.billing.PlayBillingGateway
 import com.postpole.dartlane.data.AppDatabase
+import com.postpole.dartlane.data.GeneratedLevelSource
 import com.postpole.dartlane.data.ItemDao
+import com.postpole.dartlane.data.LevelRepository
+import com.postpole.dartlane.data.LevelSource
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -33,6 +36,14 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build()
+
+    @Provides
+    @Singleton
+    fun provideLevelSource(): LevelSource = GeneratedLevelSource()
+
+    @Provides
+    @Singleton
+    fun provideLevelRepository(source: LevelSource): LevelRepository = LevelRepository(source)
 
     @Provides
     fun provideItemDao(db: AppDatabase): ItemDao = db.itemDao()
