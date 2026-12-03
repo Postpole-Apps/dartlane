@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Dartlane"
+rootProject.name = "dartlane"
 include(":app")
