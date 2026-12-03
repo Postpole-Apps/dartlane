@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -40,13 +38,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.BuildConfig
 import com.postpole.dartlane.R
 import com.postpole.dartlane.data.ThemeMode
-import java.util.Currency
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,13 +56,11 @@ fun SettingsScreen(
     val isPro by viewModel.isPro.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
-    val currency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resolver = context.contentResolver
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showTheme by rememberSaveable { mutableStateOf(false) }
-    var showCurrency by rememberSaveable { mutableStateOf(false) }
     var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Storage Access Framework: the system picker grants access to the one chosen file, so no
@@ -88,7 +84,7 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.nav_settings)) },
+                title = { Text(stringResource(R.string.nav_settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } },
             )
         },
@@ -114,11 +110,6 @@ fun SettingsScreen(
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                     )
                 },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_currency)) },
-                supportingContent = { Text(currency?.let(::currencyLabel) ?: "") },
-                modifier = Modifier.clickable { showCurrency = true },
             )
             HorizontalDivider()
 
@@ -205,33 +196,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showCurrency) {
-        val codes = remember { Currency.getAvailableCurrencies().map { it.currencyCode }.sorted() }
-        AlertDialog(
-            onDismissRequest = { showCurrency = false },
-            title = { Text(stringResource(R.string.settings_currency)) },
-            text = {
-                LazyColumn {
-                    items(codes, key = { it }) { code ->
-                        Row(
-                            Modifier.fillMaxWidthClickable {
-                                viewModel.setDefaultCurrency(code)
-                                showCurrency = false
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = code == currency, onClick = null)
-                            Text(currencyLabel(code), Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCurrency = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-
     pendingImport?.let { uriString ->
         AlertDialog(
             onDismissRequest = { pendingImport = null },
@@ -280,9 +244,6 @@ private fun ThemeMode.label(): Int = when (this) {
     ThemeMode.LIGHT -> R.string.theme_light
     ThemeMode.DARK -> R.string.theme_dark
 }
-
-private fun currencyLabel(code: String): String =
-    runCatching { "$code — ${Currency.getInstance(code).displayName}" }.getOrDefault(code)
 
 private fun backupFileName(extension: String): String {
     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
