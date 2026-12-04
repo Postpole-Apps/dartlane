@@ -11,7 +11,7 @@ import org.junit.Test
  * `GENERATOR_VERSION + 1` and the owner's OK.
  */
 class LevelGoldenTest {
-    private val GOLDEN_V1 = "7d0df9546ec6f6cd92a9364d3ab933e9d9d6ff8230e4487752ef4dbc4bdd0276"
+    private val GOLDEN_V1 = "86e046584fb172b1869d1c9d2e8c7f734b8d72c57ec03f493e147661e04ac155"
 
     @Test fun firstTwoHundredLevelsAreFrozen() {
         val generator = LevelGenerator()

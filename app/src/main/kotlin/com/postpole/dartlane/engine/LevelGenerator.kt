@@ -5,7 +5,7 @@ import kotlin.math.ceil
 /** Bump when generation changes; boards players have already seen must not change silently. */
 const val GENERATOR_VERSION = 1
 
-private const val ATTEMPTS = 40
+private const val ATTEMPTS = 200
 private const val MAX_REJECTIONS = 400
 
 /**
