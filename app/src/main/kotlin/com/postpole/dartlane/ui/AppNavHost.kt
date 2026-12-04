@@ -15,11 +15,11 @@ import com.postpole.dartlane.ui.settings.SettingsScreen
 
 object Routes {
     const val LEVELS = "levels"
-    const val GAME = "game/{levelId}"
+    const val GAME = "game/{level}"
     const val SETTINGS = "settings"
     const val PRO = "pro"
 
-    fun game(levelId: String) = "game/$levelId"
+    fun game(level: Int) = "game/$level"
 }
 
 @Composable
@@ -43,10 +43,10 @@ fun AppNavHost(
         }
         composable(
             Routes.GAME,
-            arguments = listOf(navArgument("levelId") { type = NavType.StringType }),
+            arguments = listOf(navArgument("level") { type = NavType.IntType }),
         ) { entry ->
             GameScreen(
-                levelId = entry.arguments?.getString("levelId").orEmpty(),
+                level = entry.arguments?.getInt("level") ?: 1,
                 onBack = { navController.popBackStack() },
             )
         }
