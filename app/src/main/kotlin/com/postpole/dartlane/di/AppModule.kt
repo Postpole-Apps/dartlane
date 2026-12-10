@@ -15,8 +15,8 @@ import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.billing.PlayBillingGateway
 import com.postpole.dartlane.data.AppDatabase
 import com.postpole.dartlane.data.GeneratedLevelSource
-import com.postpole.dartlane.data.ItemDao
 import com.postpole.dartlane.data.LevelRepository
+import com.postpole.dartlane.data.LevelResultDao
 import com.postpole.dartlane.data.LevelSource
 import dagger.Module
 import dagger.Provides
@@ -26,6 +26,8 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.time.Clock
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Module
@@ -46,7 +48,17 @@ object AppModule {
     fun provideLevelRepository(source: LevelSource): LevelRepository = LevelRepository(source)
 
     @Provides
-    fun provideItemDao(db: AppDatabase): ItemDao = db.itemDao()
+    fun provideLevelResultDao(db: AppDatabase): LevelResultDao = db.levelResultDao()
+
+    @Provides
+    @Singleton
+    fun provideClock(): Clock = Clock.systemDefaultZone()
+
+    @Provides
+    @Singleton
+    @Named("progress")
+    fun provideProgressDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("progress") }
 
     @Provides
     @Singleton

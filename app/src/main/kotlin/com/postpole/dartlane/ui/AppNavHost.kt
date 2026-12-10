@@ -25,6 +25,9 @@ object Routes {
 @Composable
 fun AppNavHost(
     onScreen: (String) -> Unit = {},
+    levelsScreen: @Composable (onOpenSettings: () -> Unit, onOpenLevel: (Int) -> Unit) -> Unit = { onSettings, onLevel ->
+        LevelsScreen(onOpenSettings = onSettings, onOpenLevel = onLevel)
+    },
     settingsScreen: @Composable (onBack: () -> Unit, onOpenPro: () -> Unit) -> Unit = { onBack, onOpenPro ->
         SettingsScreen(onBack = onBack, onOpenPro = onOpenPro)
     },
@@ -39,7 +42,10 @@ fun AppNavHost(
     }
     NavHost(navController = navController, startDestination = Routes.LEVELS) {
         composable(Routes.LEVELS) {
-            LevelsScreen(onOpenSettings = { navController.navigate(Routes.SETTINGS) })
+            levelsScreen(
+                { navController.navigate(Routes.SETTINGS) },
+                { level -> navController.navigate(Routes.game(level)) },
+            )
         }
         composable(
             Routes.GAME,

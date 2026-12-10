@@ -1,113 +1,111 @@
 package com.postpole.dartlane.data
 
-import androidx.room.withTransaction
+import com.postpole.dartlane.BuildConfig
+import com.postpole.dartlane.engine.MAX_LEVEL
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Clock
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /** The backup file is not valid, or was written by a newer app version. */
 class InvalidBackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** A fully validated backup, ready to merge. */
+internal data class ParsedBackup(val results: List<LevelResult>, val savedGame: String?)
+
 /**
- * Versioned JSON backup of all Room data, plus CSV export of items. Works on plain streams;
- * the UI supplies them from the Storage Access Framework, so no storage permission is needed.
+ * Versioned JSON backup of level results and the saved game. Works on plain streams; the UI
+ * supplies them from the Storage Access Framework, so no storage permission is needed.
  *
- * Format v1: `{"format":"postpole-backup","version":1,"exportedAt":<ms>,"items":[{"id","title","createdAt"}]}`.
- * Add new tables as new top-level arrays and bump [FORMAT_VERSION]; keep reading older versions.
+ * Format 1: `{"app":<app id>,"format":1,"results":[{"level","firstClearedAt","bestTaps","bestBumps",
+ * "hintsUsed"}],"savedGame":<string>|null}`.
  */
 @Singleton
 class BackupRepository @Inject constructor(
-    private val db: AppDatabase,
+    private val progress: ProgressRepository,
+    private val clock: Clock,
 ) {
-    /** Writes the backup and returns the number of items exported. */
-    suspend fun exportJson(out: OutputStream, now: Long = System.currentTimeMillis()): Int {
-        val items = db.itemDao().getAll()
+    /** `<app>-progress-<yyyy-MM-dd>.json` */
+    fun fileName(): String = "$APP_ID-progress-${LocalDate.now(clock)}.json"
+
+    /** Writes the backup and returns the number of results exported. */
+    suspend fun exportJson(out: OutputStream): Int {
+        val results = progress.allResults()
         val json = JSONObject()
-            .put("format", FORMAT_NAME)
-            .put("version", FORMAT_VERSION)
-            .put("exportedAt", now)
+            .put("app", APP_ID)
+            .put("format", FORMAT)
             .put(
-                "items",
+                "results",
                 JSONArray().apply {
-                    items.forEach {
+                    results.forEach {
                         put(
                             JSONObject()
-                                .put("id", it.id)
-                                .put("title", it.title)
-                                .put("createdAt", it.createdAt),
+                                .put("level", it.level)
+                                .put("firstClearedAt", it.firstClearedAt)
+                                .put("bestTaps", it.bestTaps)
+                                .put("bestBumps", it.bestBumps)
+                                .put("hintsUsed", it.hintsUsed),
                         )
                     }
                 },
             )
-        out.write(json.toString(2).toByteArray(Charsets.UTF_8))
+            .put("savedGame", progress.rawSavedGame() ?: JSONObject.NULL)
+        out.write(json.toString().toByteArray(Charsets.UTF_8))
         out.flush()
-        return items.size
+        return results.size
     }
 
     /**
-     * Replaces all data with the backup's contents, atomically. The file is fully parsed and
-     * validated first, so an invalid file leaves existing data untouched. Returns the item count.
+     * Merges the backup into this device. The file is fully parsed first, so an invalid file
+     * changes nothing. Returns the number of results in the file.
      */
     suspend fun importJson(input: InputStream): Int {
-        val items = parse(input.readBytes().toString(Charsets.UTF_8))
-        db.withTransaction {
-            val dao = db.itemDao()
-            dao.deleteAll()
-            dao.insertAll(items)
-        }
-        return items.size
+        val backup = parse(input.readBytes().toString(Charsets.UTF_8))
+        progress.mergeResults(backup.results)
+        backup.savedGame?.let { progress.importSavedGameIfAbsent(it) }
+        return backup.results.size
     }
 
-    /** Writes Items as RFC 4180 CSV (header `id,title,createdAt`) and returns the row count. */
-    suspend fun exportItemsCsv(out: OutputStream): Int {
-        val items = db.itemDao().getAll()
-        val csv = buildString {
-            append("id,title,createdAt\r\n")
-            items.forEach { append(it.id).append(',').append(csvCell(it.title)).append(',').append(it.createdAt).append("\r\n") }
-        }
-        out.write(csv.toByteArray(Charsets.UTF_8))
-        out.flush()
-        return items.size
-    }
-
-    internal fun parse(text: String): List<Item> {
+    internal fun parse(text: String): ParsedBackup {
         try {
             val root = JSONObject(text)
-            if (root.optString("format") != FORMAT_NAME) throw InvalidBackupException("Not a backup file")
-            val version = root.getInt("version")
-            if (version < 1 || version > FORMAT_VERSION) {
-                throw InvalidBackupException("Unsupported backup version $version")
-            }
-            val array = root.getJSONArray("items")
-            val seen = HashSet<Long>()
-            return List(array.length()) { i ->
+            if (root.opt("app") != APP_ID) throw InvalidBackupException("Not a progress backup")
+            if (root.opt("format") != FORMAT) throw InvalidBackupException("Unsupported backup format")
+            val array = root.getJSONArray("results")
+            val results = List(array.length()) { i ->
                 val o = array.getJSONObject(i)
-                val id = o.getLong("id")
-                if (!seen.add(id)) throw InvalidBackupException("Duplicate item id $id")
-                Item(id = id, title = o.getString("title"), createdAt = o.getLong("createdAt"))
+                val result = LevelResult(
+                    level = o.getInt("level"),
+                    firstClearedAt = o.getLong("firstClearedAt"),
+                    bestTaps = o.getInt("bestTaps"),
+                    bestBumps = o.getInt("bestBumps"),
+                    hintsUsed = o.getInt("hintsUsed"),
+                )
+                if (result.level !in 1..MAX_LEVEL || result.bestTaps < 0 || result.bestBumps < 0 || result.hintsUsed < 0) {
+                    throw InvalidBackupException("Result out of range")
+                }
+                result
             }
+            val saved = root.opt("savedGame")
+            val savedGame = when {
+                saved == null || saved == JSONObject.NULL -> null
+                saved is String && SavedGameCodec.parse(saved) != null -> saved
+                else -> throw InvalidBackupException("Malformed saved game")
+            }
+            return ParsedBackup(results, savedGame)
         } catch (e: JSONException) {
             throw InvalidBackupException("Malformed backup file", e)
         }
     }
 
-    private fun csvCell(value: String): String {
-        // Neutralise spreadsheet formula injection (=, +, -, @, tab, CR) before quoting.
-        val safe = if (value.isNotEmpty() && value[0] in FORMULA_PREFIXES) "'$value" else value
-        return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
-            "\"" + safe.replace("\"", "\"\"") + "\""
-        } else {
-            safe
-        }
-    }
-
     companion object {
-        const val FORMAT_NAME = "postpole-backup"
-        const val FORMAT_VERSION = 1
-        private val FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@', '\t', '\r')
+        /** The app name part of the application id; the name never appears as a literal in code. */
+        val APP_ID: String = BuildConfig.APPLICATION_ID.substringAfterLast('.')
+        const val FORMAT = 1
     }
 }
