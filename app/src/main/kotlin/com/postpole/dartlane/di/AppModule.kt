@@ -18,6 +18,10 @@ import com.postpole.dartlane.data.GeneratedLevelSource
 import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LevelResultDao
 import com.postpole.dartlane.data.LevelSource
+import com.postpole.dartlane.data.GameProgress
+import com.postpole.dartlane.data.ProgressRepository
+import com.postpole.dartlane.ui.game.DefaultLevelFlowHooks
+import com.postpole.dartlane.ui.game.LevelFlowHooks
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -46,6 +50,12 @@ object AppModule {
     @Provides
     @Singleton
     fun provideLevelRepository(source: LevelSource): LevelRepository = LevelRepository(source)
+
+    @Provides
+    fun provideGameProgress(progress: ProgressRepository): GameProgress = progress
+
+    @Provides
+    fun provideLevelFlowHooks(): LevelFlowHooks = DefaultLevelFlowHooks()
 
     @Provides
     fun provideLevelResultDao(db: AppDatabase): LevelResultDao = db.levelResultDao()

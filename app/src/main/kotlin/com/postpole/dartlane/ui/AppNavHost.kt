@@ -54,6 +54,11 @@ fun AppNavHost(
             GameScreen(
                 level = entry.arguments?.getInt("level") ?: 1,
                 onBack = { navController.popBackStack() },
+                onNext = { next ->
+                    navController.navigate(Routes.game(next)) {
+                        popUpTo(Routes.GAME) { inclusive = true }
+                    }
+                },
             )
         }
         composable(Routes.SETTINGS) {

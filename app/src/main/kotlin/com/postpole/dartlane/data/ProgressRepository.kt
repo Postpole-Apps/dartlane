@@ -22,7 +22,7 @@ class ProgressRepository @Inject constructor(
     private val store: ProgressStore,
     private val levels: LevelRepository,
     private val clock: Clock,
-) {
+) : GameProgress {
     private val writeLock = Mutex()
 
     /** The highest playable level: one past the highest cleared, clamped to `1..MAX_LEVEL`. */
@@ -37,7 +37,9 @@ class ProgressRepository @Inject constructor(
 
     suspend fun isUnlocked(level: Int): Boolean = level <= currentLevel.first()
 
-    suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int) {
+    override suspend fun isCleared(level: Int): Boolean = dao.get(level) != null
+
+    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int) {
         writeLock.withLock {
             val incoming = LevelResult(level, clock.millis(), taps, bumps, hints)
             val existing = dao.get(level)
@@ -72,7 +74,7 @@ class ProgressRepository @Inject constructor(
     }
 
     /** Replaces any previous save. Starting another level keeps the old save until this is called. */
-    suspend fun saveGame(level: Int, state: GameState, hints: Int) {
+    override suspend fun saveGame(level: Int, state: GameState, hints: Int) {
         val raw = SavedGameCodec.encode(
             SavedGameData(level, state.exitOrder, state.taps, state.bumps, state.undos, hints),
         )
@@ -86,7 +88,7 @@ class ProgressRepository @Inject constructor(
      * (a save for another level is kept). A string that doesn't parse, or whose replay contains a
      * tap that isn't an exit, is discarded.
      */
-    suspend fun loadSavedGame(level: Int): LoadedGame? {
+    override suspend fun loadSavedGame(level: Int): LoadedGame? {
         val raw = store.currentSavedGame() ?: return null
         val data = SavedGameCodec.parse(raw)
         if (data == null) {
