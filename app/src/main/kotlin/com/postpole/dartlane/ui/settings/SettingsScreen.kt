@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,6 +61,8 @@ fun SettingsScreen(
     val resolver = context.contentResolver
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+    var showHowToPlay by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -87,6 +90,19 @@ fun SettingsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+            SectionHeader(R.string.settings_section_game)
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.how_to_play)) },
+                modifier = Modifier.clickable { showHowToPlay = true },
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_haptics)) },
+                trailingContent = {
+                    Switch(checked = hapticsEnabled, onCheckedChange = viewModel::setHapticsEnabled)
+                },
+            )
+            HorizontalDivider()
+
             SectionHeader(R.string.settings_section_appearance)
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_theme)) },
@@ -167,6 +183,21 @@ fun SettingsScreen(
                 },
             )
         }
+    }
+
+    if (showHowToPlay) {
+        AlertDialog(
+            onDismissRequest = { showHowToPlay = false },
+            title = { Text(stringResource(R.string.how_to_play)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.how_1))
+                    Text(stringResource(R.string.how_2))
+                    Text(stringResource(R.string.how_3))
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHowToPlay = false }) { Text(stringResource(R.string.ok)) } },
+        )
     }
 
     if (showTheme) {

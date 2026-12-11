@@ -24,8 +24,9 @@ class GameEventsTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private val allowedKeys = setOf("level_band", "resumed", "clean", "replay")
+    private val allowedKeys = setOf("level_band", "resumed", "clean", "replay", "source")
     private val yesNo = setOf("yes", "no")
+    private val sources = setOf("free", "intro")
     private val bands = LevelBand.entries.map { it.code }.toSet()
 
     private fun assertEnumsOnly(events: List<LoggedEvent>) {
@@ -35,12 +36,82 @@ class GameEventsTest {
                 assertTrue("$key=$value is not a string", value is String)
                 val text = value as String
                 assertNull("$key=$text is numeric", text.toDoubleOrNull())
-                if (key == "level_band") assertTrue("$text is not a band", text in bands) else assertTrue("$key=$text", text in yesNo)
+                when (key) {
+                    "level_band" -> assertTrue("$text is not a band", text in bands)
+                    "source" -> assertTrue("$key=$text", text in sources)
+                    else -> assertTrue("$key=$text", text in yesNo)
+                }
             }
         }
     }
 
-    @Test fun startCompleteAndRestart_carryOnlyEnumParams() = runTest(dispatcher) {
+    @Test fun hintUsedAndHintsOut_carryOnlyEnumParams() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val budget = FakeHintBudget(initial = 1)
+        val vm = newGameViewModel(level = 12, analytics = analytics, hintBudget = budget)
+        advanceUntilIdle()
+        vm.onHint() // free
+        advanceUntilIdle()
+        vm.onTap(3) // clears the hint
+        vm.onHint() // none left
+        advanceUntilIdle()
+        val intro = newGameViewModel(level = 2, analytics = analytics)
+        advanceUntilIdle()
+        intro.onHint()
+        advanceUntilIdle()
+
+        val events = analytics.events.filter { it.name != AnalyticsEvents.LEVEL_START }
+        assertEquals(
+            listOf(AnalyticsEvents.HINT_USED, AnalyticsEvents.HINTS_OUT, AnalyticsEvents.HINT_USED),
+            events.map { it.name },
+        )
+        assertEnumsOnly(events)
+        assertEquals(mapOf("level_band" to "11_50", "source" to "free"), events[0].params)
+        assertEquals(mapOf("level_band" to "11_50"), events[1].params)
+        assertEquals(mapOf("level_band" to "1_10", "source" to "intro"), events[2].params)
+        assertEquals("hint_used", AnalyticsEvents.HINT_USED)
+        assertEquals("hints_out", AnalyticsEvents.HINTS_OUT)
+    }
+
+    @Test fun repeatedHintTap_doesNotConsumeOrLogAgain() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val budget = FakeHintBudget(initial = 3)
+        val vm = newGameViewModel(level = 12, analytics = analytics, hintBudget = budget)
+        advanceUntilIdle()
+        vm.onHint()
+        advanceUntilIdle()
+        val tick = vm.state.value!!.hintTick
+        vm.onHint()
+        advanceUntilIdle()
+        assertEquals(1, budget.consumed.get())
+        assertEquals(1, analytics.events.count { it.name == AnalyticsEvents.HINT_USED })
+        assertEquals(tick + 1, vm.state.value!!.hintTick)
+        assertEquals(3, vm.state.value!!.hintDartId)
+        assertEquals(1, vm.state.value!!.let { 3 - (it.hintsLeft ?: 3) })
+        vm.onUndo() // nothing to undo, but a tap must clear the hint
+        vm.onTap(3)
+        assertEquals(null, vm.state.value!!.hintDartId)
+    }
+
+    @Test fun doubleTapWhileConsumeSuspends_usesOnlyOneHint() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val budget = FakeHintBudget(initial = 3, consumeDelayMs = 100)
+        val vm = newGameViewModel(level = 12, analytics = analytics, hintBudget = budget)
+        advanceUntilIdle()
+        vm.onHint()
+        vm.onHint() // back-to-back, the first consume() is still suspended
+        advanceUntilIdle()
+        assertEquals(1, budget.consumed.get())
+        assertEquals(1, analytics.events.count { it.name == AnalyticsEvents.HINT_USED })
+        assertEquals(2, vm.state.value!!.hintsLeft)
+        assertEquals(3, vm.state.value!!.hintDartId)
+        // A third tap, once the hint is shown, is still a repeat.
+        vm.onHint()
+        advanceUntilIdle()
+        assertEquals(1, budget.consumed.get())
+    }
+
+    @Test fun startCompleteAndRestart_carryOnlyEnumParams()= runTest(dispatcher) {
         val analytics = RecordingAnalytics()
         val vm = newGameViewModel(level = 12, analytics = analytics)
         advanceUntilIdle()

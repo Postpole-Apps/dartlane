@@ -7,6 +7,10 @@ import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
 import com.postpole.dartlane.data.GameProgress
+import com.postpole.dartlane.data.GameSettings
+import com.postpole.dartlane.data.HintBudget
+import com.postpole.dartlane.data.UNLIMITED_HINT_MAX_LEVEL
+import com.postpole.dartlane.engine.HintPicker
 import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.engine.Board
 import com.postpole.dartlane.engine.GameState
@@ -23,6 +27,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +54,16 @@ data class GameUiState(
     val lastResult: TapResult,
     /** The review sheet should be launched now (the cleared card is showing). */
     val reviewRequested: Boolean,
+    /** The dart a shown hint points at, until the next tap, Undo or Restart. */
+    val hintDartId: Int? = null,
+    /** Bumped on every hint tap, so a repeated hint is announced and pulsed again. */
+    val hintTick: Int = 0,
+    /** Free hints left today; null on levels with unlimited hints. */
+    val hintsLeft: Int? = null,
+    /** The "no hints left" sheet is open. */
+    val hintsOutOpen: Boolean = false,
+    /** The intro tip (levels 1 and 2, first time only) is showing above the board. */
+    val showTip: Boolean = false,
 )
 
 /** Cosmetic events for the board; the state has already changed when one is emitted. */
@@ -64,6 +81,8 @@ class GameViewModel @Inject constructor(
     val hooks: LevelFlowHooks,
     private val analytics: Analytics,
     private val review: ReviewPrompter,
+    private val hintBudget: HintBudget,
+    private val settings: GameSettings,
 ) : ViewModel() {
     val level: Int = (savedStateHandle.get<Int>("level") ?: 1).coerceIn(1, MAX_LEVEL)
 
@@ -79,7 +98,12 @@ class GameViewModel @Inject constructor(
     val effects: SharedFlow<GameEffect> = _effects.asSharedFlow()
 
     private var game: GameState? = null
-    private var hints = 0
+    private var hintDartId: Int? = null
+    private var hintTick = 0
+    private var hintBusy = false
+    private var hintsLeft: Int? = null
+    private var hintsOutOpen = false
+    private var showTip = false
     private var dirty = false
     private var cleared = false
     private var reviewRequested = false
@@ -88,15 +112,28 @@ class GameViewModel @Inject constructor(
 
     private val band get() = LevelBand.of(level).code
 
+    private val hasUnlimitedHints get() = level <= UNLIMITED_HINT_MAX_LEVEL
+
+    /** Whether taps vibrate; read by the screen. */
+    val hapticsEnabled: StateFlow<Boolean> =
+        settings.hapticsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     init {
         viewModelScope.launch { load() }
+        if (!hasUnlimitedHints) {
+            viewModelScope.launch {
+                hintBudget.remainingToday.collect {
+                    hintsLeft = it
+                    publish()
+                }
+            }
+        }
     }
 
     private suspend fun load() {
         val loaded = progress.loadSavedGame(level)
         if (loaded != null) {
-            game = loaded.state
-            hints = loaded.hints
+            game = loaded.state.copy(hints = loaded.hints)
         } else {
             game = GameState.start(levels.board(level))
         }
@@ -104,6 +141,7 @@ class GameViewModel @Inject constructor(
             AnalyticsEvents.LEVEL_START,
             mapOf(AnalyticsParams.LEVEL_BAND to band, AnalyticsParams.RESUMED to yesNo(loaded != null)),
         )
+        showTip = level in 1..2 && !settings.tipSeen(level).first()
         publish()
     }
 
@@ -111,12 +149,15 @@ class GameViewModel @Inject constructor(
         val current = game ?: return
         if (cleared) return
         val (next, outcome) = Rules.tap(current, dartId)
+        if (outcome == TapOutcome.Ignored) return
+        hintDartId = null
         when (outcome) {
             TapOutcome.Ignored -> return
             is TapOutcome.Exit -> {
                 game = next
                 dirty = true
                 lastResult = TapResult.Cleared
+                dismissTip()
                 _effects.tryEmit(GameEffect.Exit(outcome.dartId, outcome.travel))
                 if (next.isComplete) finish(outcome.travel) else scheduleSave()
             }
@@ -130,11 +171,70 @@ class GameViewModel @Inject constructor(
         publish()
     }
 
+    /** Shows a hint, or opens the "no hints left" sheet when today's free hints are used up. */
+    fun onHint() {
+        val current = game ?: return
+        if (cleared || current.isComplete) return
+        if (hintDartId != null || hintBusy) {
+            // The hint is on screen or on its way: say it again, and don't use another one.
+            hintTick++
+            publish()
+            return
+        }
+        hintBusy = true
+        viewModelScope.launch {
+            try {
+                runHint()
+            } finally {
+                hintBusy = false
+            }
+        }
+    }
+
+    private suspend fun runHint() {
+        run {
+            val unlimited = hasUnlimitedHints
+            if (!unlimited && !hintBudget.consume()) {
+                hintsOutOpen = true
+                analytics.logEvent(AnalyticsEvents.HINTS_OUT, mapOf(AnalyticsParams.LEVEL_BAND to band))
+                publish()
+                return
+            }
+            val latest = game ?: return
+            val id = HintPicker.pick(latest) ?: return
+            game = Rules.withHint(latest)
+            dirty = true
+            hintDartId = id
+            hintTick++
+            analytics.logEvent(
+                AnalyticsEvents.HINT_USED,
+                mapOf(
+                    AnalyticsParams.LEVEL_BAND to band,
+                    AnalyticsParams.SOURCE to if (unlimited) AnalyticsParams.SOURCE_INTRO else AnalyticsParams.SOURCE_FREE,
+                ),
+            )
+            scheduleSave()
+            publish()
+        }
+    }
+
+    fun onHintsOutDismissed() {
+        hintsOutOpen = false
+        publish()
+    }
+
+    private fun dismissTip() {
+        if (!showTip) return
+        showTip = false
+        viewModelScope.launch { settings.markTipSeen(level) }
+    }
+
     fun onUndo() {
         val current = game ?: return
         if (current.isComplete) return
         val restored = current.exitOrder.lastOrNull() ?: return
         game = Rules.undo(current) ?: return
+        hintDartId = null
         dirty = true
         lastResult = TapResult.None
         _effects.tryEmit(GameEffect.Restore(restored))
@@ -147,6 +247,7 @@ class GameViewModel @Inject constructor(
         val current = game ?: return
         if (current.isComplete || current.taps == 0) return
         game = Rules.restart(current)
+        hintDartId = null
         dirty = true
         lastResult = TapResult.None
         analytics.logEvent(AnalyticsEvents.LEVEL_RESTART, mapOf(AnalyticsParams.LEVEL_BAND to band))
@@ -178,7 +279,7 @@ class GameViewModel @Inject constructor(
         // A finished level has its save cleared by recordClear; saving now would bring it back.
         if (!dirty || current.isComplete) return
         dirty = false
-        withContext(NonCancellable) { progress.saveGame(level, current, hints) }
+        withContext(NonCancellable) { progress.saveGame(level, current, current.hints) }
     }
 
     private fun finish(travel: Int) {
@@ -188,7 +289,7 @@ class GameViewModel @Inject constructor(
             val done = game ?: return@launch
             val replay = try {
                 val before = progress.isCleared(level)
-                progress.recordClear(level, done.taps, done.bumps, hints)
+                progress.recordClear(level, done.taps, done.bumps, done.hints)
                 before
             } catch (e: CancellationException) {
                 throw e
@@ -225,6 +326,11 @@ class GameViewModel @Inject constructor(
             hasNext = level < MAX_LEVEL,
             lastResult = lastResult,
             reviewRequested = reviewRequested,
+            hintDartId = hintDartId,
+            hintTick = hintTick,
+            hintsLeft = if (hasUnlimitedHints) null else hintsLeft,
+            hintsOutOpen = hintsOutOpen,
+            showTip = showTip,
         )
     }
 
