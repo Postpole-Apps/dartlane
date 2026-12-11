@@ -19,6 +19,12 @@ import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LevelResultDao
 import com.postpole.dartlane.data.LevelSource
 import com.postpole.dartlane.data.GameProgress
+import com.postpole.dartlane.data.DefaultHintConfig
+import com.postpole.dartlane.data.GameSettings
+import com.postpole.dartlane.data.HintAllowance
+import com.postpole.dartlane.data.HintBudget
+import com.postpole.dartlane.data.HintConfig
+import com.postpole.dartlane.data.SettingsRepository
 import com.postpole.dartlane.data.ProgressRepository
 import com.postpole.dartlane.ui.game.DefaultLevelFlowHooks
 import com.postpole.dartlane.ui.game.LevelFlowHooks
@@ -31,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.time.Clock
+import java.time.ZoneId
 import javax.inject.Named
 import javax.inject.Singleton
 
@@ -69,6 +76,21 @@ object AppModule {
     @Named("progress")
     fun provideProgressDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
         PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("progress") }
+
+    @Provides
+    @Singleton
+    fun provideHintConfig(): HintConfig = DefaultHintConfig()
+
+    @Provides
+    @Singleton
+    fun provideHintBudget(
+        @Named("progress") dataStore: DataStore<Preferences>,
+        clock: Clock,
+        config: HintConfig,
+    ): HintBudget = HintAllowance(dataStore, clock, config) { ZoneId.systemDefault() }
+
+    @Provides
+    fun provideGameSettings(settings: SettingsRepository): GameSettings = settings
 
     @Provides
     @Singleton

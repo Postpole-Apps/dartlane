@@ -5,12 +5,18 @@ import androidx.lifecycle.SavedStateHandle
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.data.FixedBoardSource
 import com.postpole.dartlane.data.GameProgress
+import com.postpole.dartlane.data.GameSettings
+import com.postpole.dartlane.data.HintBudget
 import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LoadedGame
 import com.postpole.dartlane.engine.GameState
 import com.postpole.dartlane.review.ReviewPrompter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 data class LoggedEvent(val name: String, val params: Map<String, Any>)
 
@@ -68,12 +74,41 @@ class CountingHooks : LevelFlowHooks {
     override suspend fun beforeLeavingCleared(activity: Activity, level: Int) = Unit
 }
 
+class FakeHintBudget(initial: Int = 3) : HintBudget {
+    private val left = MutableStateFlow(initial)
+    val consumed = AtomicInteger(0)
+
+    override val remainingToday: Flow<Int> = left
+
+    override suspend fun consume(): Boolean {
+        if (left.value <= 0) return false
+        left.value -= 1
+        consumed.incrementAndGet()
+        return true
+    }
+}
+
+class FakeGameSettings(haptics: Boolean = true) : GameSettings {
+    val haptics = MutableStateFlow(haptics)
+    private val seen = MutableStateFlow(emptySet<Int>())
+
+    override val hapticsEnabled: Flow<Boolean> = this.haptics
+
+    override fun tipSeen(level: Int): Flow<Boolean> = seen.map { level in it || level !in 1..2 }
+
+    override suspend fun markTipSeen(level: Int) {
+        seen.value = seen.value + level
+    }
+}
+
 fun newGameViewModel(
     level: Int,
     progress: GameProgress = FakeProgress(),
     analytics: Analytics = RecordingAnalytics(),
     review: ReviewPrompter = FakeReview(),
     hooks: LevelFlowHooks = CountingHooks(),
+    hintBudget: HintBudget = FakeHintBudget(),
+    settings: GameSettings = FakeGameSettings(),
 ) = GameViewModel(
     SavedStateHandle(mapOf("level" to level)),
     LevelRepository(FixedBoardSource(), Dispatchers.Unconfined),
@@ -81,6 +116,8 @@ fun newGameViewModel(
     hooks,
     analytics,
     review,
+    hintBudget,
+    settings,
 )
 
 /** CHAIN: tapping 1 bumps against 2; then 3, 2, 1, 4 clear the board. */

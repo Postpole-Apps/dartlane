@@ -50,6 +50,13 @@ class SettingsViewModel @Inject constructor(
     val dynamicColor: StateFlow<Boolean> = settings.dynamicColor
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val hapticsEnabled: StateFlow<Boolean> = settings.hapticsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { settings.setHapticsEnabled(enabled) }
+    }
+
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events: Flow<SettingsEvent> = _events.receiveAsFlow()
 

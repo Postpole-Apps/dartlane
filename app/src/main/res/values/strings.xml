@@ -93,6 +93,24 @@
     <string name="backup_import_failed">Couldn\'t read the file. Nothing was changed.</string>
     <string name="restore_checked">Purchases checked.</string>
     <string name="restore_failed">Couldn\'t reach Google Play. Please try again later.</string>
+    <string name="hint">Hint</string>
+    <plurals name="cd_hint_left">
+        <item quantity="one">Hint, %1$d left today</item>
+        <item quantity="other">Hint, %1$d left today</item>
+    </plurals>
+    <string name="cd_hint_unlimited">Hint</string>
+    <string name="a11y_hint_format">Hint: dart pointing %1$s, row %2$d, column %3$d</string>
+    <string name="hints_out_title">No hints left today</string>
+    <string name="hints_out_body">Free hints refill tomorrow. Undo and Restart are always free.</string>
+    <string name="ok">OK</string>
+    <string name="tip_level1">Tap a dart. It slides out if nothing is in its way.</string>
+    <string name="tip_level2">A blocked dart bumps and comes back. Clear what\'s in its way first.</string>
+    <string name="settings_section_game">Game</string>
+    <string name="how_to_play">How to play</string>
+    <string name="how_1">Tap a dart to slide it out of the board in the direction it points.</string>
+    <string name="how_2">If another dart is in the way, it bumps and comes back. Nothing is lost.</string>
+    <string name="how_3">Clear every dart to finish the level. Undo and Restart are always free.</string>
+    <string name="settings_haptics">Vibration on tap</string>
     <string name="update_ready_title">Update ready</string>
     <string name="update_ready_message">A new version has been downloaded. Restart to finish installing it.</string>
     <string name="update_restart">Restart</string>

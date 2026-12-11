@@ -31,5 +31,9 @@ object Rules {
         )
     }
 
-    fun restart(state: GameState): GameState = GameState.start(state.board)
+    /** Counts one shown hint. Nothing else changes. */
+    fun withHint(state: GameState): GameState = state.copy(hints = state.hints + 1)
+
+    /** Puts every dart back. Hints already shown stay counted. */
+    fun restart(state: GameState): GameState = GameState.start(state.board).copy(hints = state.hints)
 }

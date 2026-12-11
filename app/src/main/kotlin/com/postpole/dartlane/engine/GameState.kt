@@ -7,6 +7,7 @@ data class GameState(
     val taps: Int,
     val bumps: Int,
     val undos: Int,
+    val hints: Int = 0,
 ) {
     val isComplete: Boolean get() = remaining.isEmpty()
 

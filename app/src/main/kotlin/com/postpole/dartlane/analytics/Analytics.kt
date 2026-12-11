@@ -15,6 +15,8 @@ object AnalyticsEvents {
     const val LEVEL_START = "level_start"
     const val LEVEL_COMPLETE = "level_complete"
     const val LEVEL_RESTART = "level_restart"
+    const val HINT_USED = "hint_used"
+    const val HINTS_OUT = "hints_out"
 }
 
 object AnalyticsParams {
@@ -28,6 +30,9 @@ object AnalyticsParams {
     const val RESUMED = "resumed"
     const val CLEAN = "clean"
     const val REPLAY = "replay"
+    const val SOURCE = "source"
+    const val SOURCE_FREE = "free"
+    const val SOURCE_INTRO = "intro"
     const val YES = "yes"
     const val NO = "no"
 }

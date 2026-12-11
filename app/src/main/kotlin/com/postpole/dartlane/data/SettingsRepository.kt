@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.Currency
 import java.util.Locale
@@ -24,10 +25,20 @@ fun defaultCurrencyFor(locale: Locale): String =
         "USD"
     }
 
+/** The settings the game screen reads: haptics, and the one-time tips of levels 1 and 2. */
+interface GameSettings {
+    val hapticsEnabled: Flow<Boolean>
+
+    /** True once the tip for [level] was seen; always true for levels without a tip. */
+    fun tipSeen(level: Int): Flow<Boolean>
+
+    suspend fun markTipSeen(level: Int)
+}
+
 @Singleton
 class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
-) {
+) : GameSettings {
     /** Whether to use Material You dynamic colours (Android 12+). */
     val dynamicColor: Flow<Boolean> = dataStore.data.map { it[DYNAMIC_COLOR] ?: false }
 
@@ -38,6 +49,23 @@ class SettingsRepository @Inject constructor(
     /** User's choice, or the device-locale currency until they pick one. */
     val defaultCurrency: Flow<String> = dataStore.data.map {
         it[DEFAULT_CURRENCY] ?: defaultCurrencyFor(Locale.getDefault())
+    }
+
+    /** Vibration on tap; on until the player turns it off. */
+    override val hapticsEnabled: Flow<Boolean> = dataStore.data.map { it[HAPTICS_ENABLED] ?: true }
+
+    override fun tipSeen(level: Int): Flow<Boolean> {
+        val key = tipKey(level) ?: return flowOf(true)
+        return dataStore.data.map { it[key] ?: false }
+    }
+
+    override suspend fun markTipSeen(level: Int) {
+        val key = tipKey(level) ?: return
+        dataStore.edit { it[key] = true }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { it[HAPTICS_ENABLED] = enabled }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -52,7 +80,16 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[DEFAULT_CURRENCY] = code }
     }
 
+    private fun tipKey(level: Int) = when (level) {
+        1 -> TIP1_SEEN
+        2 -> TIP2_SEEN
+        else -> null
+    }
+
     private companion object {
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val TIP1_SEEN = booleanPreferencesKey("tip1_seen")
+        val TIP2_SEEN = booleanPreferencesKey("tip2_seen")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DEFAULT_CURRENCY = stringPreferencesKey("default_currency")
