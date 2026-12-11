@@ -32,6 +32,7 @@
     <string name="cleared_stats_format">%1$s · %2$s</string>
     <string name="cleared_clean">Clean clear: no bumps</string>
     <string name="next_level">Next level</string>
+    <string name="game_load_error">This level could not be loaded. Please go back and try again.</string>
     <string name="back_to_levels">Levels</string>
     <string name="cd_settings">Settings</string>
     <string name="nav_settings">Settings</string>

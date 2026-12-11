@@ -144,4 +144,28 @@ class GameScreenTest {
         rule.onNodeWithText(str(R.string.cancel)).performClick()
         assertEquals(0, restarts)
     }
+
+    @Test fun loadError_showsMessageAndABackButton() {
+        var backs = 0
+        rule.setContent {
+            DartlaneTheme(darkTheme = false) {
+                GameContent(
+                    level = 3,
+                    state = null,
+                    effects = emptyFlow(),
+                    reducedMotion = true,
+                    onBack = { backs++ },
+                    onTap = {},
+                    onUndo = {},
+                    onRestart = {},
+                    onNext = {},
+                    onLevels = {},
+                    loadFailed = true,
+                )
+            }
+        }
+        rule.onNodeWithText(str(R.string.game_load_error)).assertExists()
+        rule.onNodeWithText(str(R.string.back_to_levels)).performClick()
+        assertEquals(1, backs)
+    }
 }

@@ -8,7 +8,9 @@ import com.postpole.dartlane.data.GameProgress
 import com.postpole.dartlane.data.GameSettings
 import com.postpole.dartlane.data.HintBudget
 import com.postpole.dartlane.data.LevelRepository
+import com.postpole.dartlane.data.LevelSource
 import com.postpole.dartlane.data.LoadedGame
+import com.postpole.dartlane.engine.Board
 import com.postpole.dartlane.engine.GameState
 import com.postpole.dartlane.review.ReviewPrompter
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,11 @@ class RecordingAnalytics : Analytics {
 
     override fun setUserProperty(name: String, value: String?) = Unit
     override fun logScreenView(screenName: String) = Unit
-    override fun recordNonFatal(throwable: Throwable) = Unit
+    val nonFatals = CopyOnWriteArrayList<Throwable>()
+
+    override fun recordNonFatal(throwable: Throwable) {
+        nonFatals.add(throwable)
+    }
 }
 
 data class Clear(val level: Int, val taps: Int, val bumps: Int, val hints: Int)
@@ -53,6 +59,33 @@ class FakeProgress(private val alreadyCleared: Set<Int> = emptySet()) : GameProg
     }
 
     override suspend fun isCleared(level: Int): Boolean = level in alreadyCleared
+}
+
+/** A [GameProgress] whose load and save fail on demand. */
+class ThrowingProgress(
+    private val failLoad: Throwable? = null,
+    var failSave: Throwable? = null,
+) : GameProgress {
+    val delegate = FakeProgress()
+
+    override suspend fun loadSavedGame(level: Int): LoadedGame? {
+        failLoad?.let { throw it }
+        return delegate.loadSavedGame(level)
+    }
+
+    override suspend fun saveGame(level: Int, state: GameState, hints: Int) {
+        failSave?.let { throw it }
+        delegate.saveGame(level, state, hints)
+    }
+
+    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int) =
+        delegate.recordClear(level, taps, bumps, hints)
+
+    override suspend fun isCleared(level: Int): Boolean = delegate.isCleared(level)
+}
+
+class ThrowingLevelSource(private val error: Throwable) : LevelSource {
+    override fun load(n: Int): Board = throw error
 }
 
 class FakeReview(private val answer: Boolean = false) : ReviewPrompter {
@@ -110,9 +143,10 @@ fun newGameViewModel(
     hooks: LevelFlowHooks = CountingHooks(),
     hintBudget: HintBudget = FakeHintBudget(),
     settings: GameSettings = FakeGameSettings(),
+    levelSource: LevelSource = FixedBoardSource(),
 ) = GameViewModel(
     SavedStateHandle(mapOf("level" to level)),
-    LevelRepository(FixedBoardSource(), Dispatchers.Unconfined),
+    LevelRepository(levelSource, Dispatchers.Unconfined),
     progress,
     hooks,
     analytics,

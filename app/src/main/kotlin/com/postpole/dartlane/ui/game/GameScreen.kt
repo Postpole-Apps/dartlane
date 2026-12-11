@@ -101,6 +101,7 @@ fun GameScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hooks = viewModel.hooks
@@ -134,6 +135,7 @@ fun GameScreen(
         onUndo = viewModel::onUndo,
         onRestart = viewModel::onRestart,
         hapticsEnabled = hapticsEnabled,
+        loadFailed = loadFailed,
         onHint = viewModel::onHint,
         onHintsOutDismiss = viewModel::onHintsOutDismissed,
         onNext = {
@@ -166,6 +168,7 @@ fun GameContent(
     onNext: () -> Unit,
     onLevels: () -> Unit,
     hapticsEnabled: Boolean = true,
+    loadFailed: Boolean = false,
     onHint: () -> Unit = {},
     onHintsOutDismiss: () -> Unit = {},
 ) {
@@ -210,6 +213,9 @@ fun GameContent(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (state == null && loadFailed) {
+                LoadError(onBack)
+            }
             if (state != null) {
                 StatusRow(state)
                 if (state.showTip) IntroTip(state.level)
@@ -233,6 +239,23 @@ fun GameContent(
                 TextButton(onClick = { confirmRestart = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun LoadError(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.game_load_error),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Spacer(Modifier.size(16.dp))
+        FilledTonalButton(onClick = onBack) { Text(stringResource(R.string.back_to_levels)) }
     }
 }
 
