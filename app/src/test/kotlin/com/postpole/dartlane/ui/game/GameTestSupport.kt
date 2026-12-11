@@ -8,7 +8,9 @@ import com.postpole.dartlane.data.GameProgress
 import com.postpole.dartlane.data.GameSettings
 import com.postpole.dartlane.data.HintBudget
 import com.postpole.dartlane.data.LevelRepository
+import com.postpole.dartlane.data.LevelSource
 import com.postpole.dartlane.data.LoadedGame
+import com.postpole.dartlane.engine.Board
 import com.postpole.dartlane.engine.GameState
 import com.postpole.dartlane.review.ReviewPrompter
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,39 @@ class RecordingAnalytics : Analytics {
 
     override fun setUserProperty(name: String, value: String?) = Unit
     override fun logScreenView(screenName: String) = Unit
-    override fun recordNonFatal(throwable: Throwable) = Unit
+    val nonFatals = CopyOnWriteArrayList<Throwable>()
+
+    override fun recordNonFatal(throwable: Throwable) {
+        nonFatals.add(throwable)
+    }
+}
+
+/** A [GameProgress] whose load and/or save throw while the matching flag is set. */
+class ThrowingProgress(
+    @Volatile var failLoad: Boolean = false,
+    @Volatile var failSave: Boolean = false,
+    private val error: Throwable = java.io.IOException("disk"),
+) : GameProgress {
+    val inner = FakeProgress()
+
+    override suspend fun loadSavedGame(level: Int): LoadedGame? {
+        if (failLoad) throw error
+        return inner.loadSavedGame(level)
+    }
+
+    override suspend fun saveGame(level: Int, state: GameState, hints: Int) {
+        if (failSave) throw error
+        inner.saveGame(level, state, hints)
+    }
+
+    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int) =
+        inner.recordClear(level, taps, bumps, hints)
+
+    override suspend fun isCleared(level: Int): Boolean = inner.isCleared(level)
+}
+
+class ThrowingLevelSource(private val error: Throwable = IllegalStateException("bad board")) : LevelSource {
+    override fun load(n: Int): Board = throw error
 }
 
 data class Clear(val level: Int, val taps: Int, val bumps: Int, val hints: Int)
@@ -110,9 +144,10 @@ fun newGameViewModel(
     hooks: LevelFlowHooks = CountingHooks(),
     hintBudget: HintBudget = FakeHintBudget(),
     settings: GameSettings = FakeGameSettings(),
+    source: LevelSource = FixedBoardSource(),
 ) = GameViewModel(
     SavedStateHandle(mapOf("level" to level)),
-    LevelRepository(FixedBoardSource(), Dispatchers.Unconfined),
+    LevelRepository(source, Dispatchers.Unconfined),
     progress,
     hooks,
     analytics,
