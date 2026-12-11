@@ -1,12 +1,11 @@
 package com.postpole.dartlane.data
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
+import com.postpole.dartlane.engine.GameState
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,81 +15,89 @@ import java.io.ByteArrayOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 class BackupRepositoryTest {
-    private lateinit var db: AppDatabase
-    private lateinit var repo: BackupRepository
+    private lateinit var source: ProgressTestEnv
+    private lateinit var target: ProgressTestEnv
 
-    @Before
-    fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
-        repo = BackupRepository(db)
+    @Before fun setUp() {
+        source = ProgressTestEnv()
+        target = ProgressTestEnv()
     }
 
-    @After
-    fun tearDown() = db.close()
-
-    private fun export(): String = ByteArrayOutputStream().also { runBlocking { repo.exportJson(it, now = 1) } }
-        .toString(Charsets.UTF_8)
-
-    private suspend fun importText(text: String) = repo.importJson(ByteArrayInputStream(text.toByteArray()))
-
-    @Test
-    fun roundTrip_restoresAllItemsExactly() = runBlocking {
-        val dao = db.itemDao()
-        dao.insert(Item(title = "plain", createdAt = 10))
-        dao.insert(Item(title = "unicode ₹ 日本語 \"quoted\"\nnewline", createdAt = 20))
-        val before = dao.getAll()
-        val json = export()
-
-        dao.deleteAll()
-        dao.insert(Item(title = "other data that must be replaced", createdAt = 99))
-        val count = importText(json)
-
-        assertEquals(2, count)
-        assertEquals(before, dao.getAll())
+    @After fun tearDown() {
+        source.close()
+        target.close()
     }
 
-    @Test
-    fun roundTrip_emptyDatabase() = runBlocking {
-        val json = export()
-        db.itemDao().insert(Item(title = "x", createdAt = 1))
-        assertEquals(0, importText(json))
-        assertEquals(emptyList<Item>(), db.itemDao().getAll())
+    private fun export(env: ProgressTestEnv): String =
+        ByteArrayOutputStream().also { out -> runBlocking { env.backup.exportJson(out) } }.toString(Charsets.UTF_8)
+
+    private fun import(env: ProgressTestEnv, text: String): Int =
+        runBlocking { env.backup.importJson(ByteArrayInputStream(text.toByteArray())) }
+
+    private fun results(env: ProgressTestEnv) = runBlocking { env.progress.allResults() }
+
+    @Test fun roundTrip_restoresResultsAndSavedGame() = runBlocking {
+        source.clock.now = 500
+        source.progress.recordClear(1, taps = 6, bumps = 1, hints = 2)
+        source.progress.recordClear(2, taps = 4, bumps = 0, hints = 0)
+        source.progress.saveGame(3, playedState(com.postpole.dartlane.engine.board(com.postpole.dartlane.engine.CHAIN), 1), 1)
+
+        val json = export(source)
+        assertEquals(2, import(target, json))
+
+        assertEquals(results(source), results(target))
+        assertEquals(source.progress.rawSavedGame(), target.progress.rawSavedGame())
     }
 
-    @Test
-    fun export_isVersionedAndNamed() {
-        val json = export()
-        assertEquals(true, json.contains("\"format\": \"postpole-backup\""))
-        assertEquals(true, json.contains("\"version\": 1"))
+    @Test fun export_hasAppFormatAndFileName() {
+        val json = export(source)
+        assertTrue(json, json.startsWith("""{"app":"dartlane","format":1,"results":[]"""))
+        assertTrue(json, json.endsWith(""""savedGame":null}"""))
+        source.clock.now = 1_765_000_000_000 // 2025-12-06 UTC
+        assertEquals("dartlane-progress-2025-12-06.json", source.backup.fileName())
     }
 
-    @Test
-    fun invalidImport_leavesExistingDataUntouched() = runBlocking {
-        db.itemDao().insert(Item(title = "keep", createdAt = 1))
+    @Test fun merge_keepsBetterRunAndEarlierFirstClear() = runBlocking {
+        source.clock.now = 9_000
+        source.progress.recordClear(1, taps = 5, bumps = 0, hints = 0) // better run, later first clear
+        source.progress.recordClear(2, taps = 5, bumps = 0, hints = 0)
+        target.clock.now = 2_000
+        target.progress.recordClear(1, taps = 9, bumps = 2, hints = 1) // worse run, earlier first clear
+        target.clock.now = 20_000
+        target.progress.recordClear(2, taps = 3, bumps = 0, hints = 0) // better than the file's
+
+        import(target, export(source))
+
+        val merged = results(target).associateBy { it.level }
+        assertEquals(LevelResult(1, 2_000, 5, 0, 0), merged.getValue(1))
+        assertEquals(LevelResult(2, 9_000, 3, 0, 0), merged.getValue(2))
+    }
+
+    @Test fun invalidFiles_changeNothing() = runBlocking {
+        target.progress.recordClear(1, 4, 0, 0)
+        val before = results(target)
         listOf(
             "not json",
-            """{"format":"other","version":1,"items":[]}""",
-            """{"format":"postpole-backup","version":999,"items":[]}""",
-            """{"format":"postpole-backup","version":1,"items":[{"id":1,"title":"a"}]}""",
-            """{"format":"postpole-backup","version":1,"items":[{"id":1,"title":"a","createdAt":1},{"id":1,"title":"b","createdAt":2}]}""",
+            """{"app":"other","format":1,"results":[],"savedGame":null}""",
+            """{"app":"dartlane","format":2,"results":[],"savedGame":null}""",
+            """{"app":"dartlane","format":1,"results":[{"level":2}],"savedGame":null}""",
+            """{"app":"dartlane","format":1,"results":[{"level":0,"firstClearedAt":1,"bestTaps":1,"bestBumps":0,"hintsUsed":0}],"savedGame":null}""",
+            """{"app":"dartlane","format":1,"results":[{"level":5,"firstClearedAt":1,"bestTaps":1,"bestBumps":0,"hintsUsed":0}],"savedGame":"junk"}""",
         ).forEach { bad ->
-            assertThrows(InvalidBackupException::class.java) { runBlocking { importText(bad) } }
+            assertThrows(bad, InvalidBackupException::class.java) { import(target, bad) }
         }
-        assertEquals(listOf("keep"), db.itemDao().getAll().map { it.title })
+        assertEquals(before, results(target))
+        assertEquals(null, target.progress.rawSavedGame())
     }
 
-    @Test
-    fun csv_hasHeaderEscapesAndNeutralisesFormulas() = runBlocking {
-        val dao = db.itemDao()
-        dao.insert(Item(title = "a,b", createdAt = 1))
-        dao.insert(Item(title = "say \"hi\"", createdAt = 2))
-        dao.insert(Item(title = "=SUM(A1)", createdAt = 3))
-        val out = ByteArrayOutputStream()
-        assertEquals(3, repo.exportItemsCsv(out))
-        assertEquals(
-            "id,title,createdAt\r\n1,\"a,b\",1\r\n2,\"say \"\"hi\"\"\",2\r\n3,'=SUM(A1),3\r\n",
-            out.toString(Charsets.UTF_8),
-        )
+    @Test fun existingSavedGame_isNotOverwritten() = runBlocking {
+        val chain = com.postpole.dartlane.engine.board(com.postpole.dartlane.engine.CHAIN)
+        source.progress.saveGame(7, GameState.start(chain), 0)
+        target.progress.saveGame(9, playedState(chain, 1), 0)
+        val existing = target.progress.rawSavedGame()
+
+        import(target, export(source))
+
+        assertEquals(existing, target.progress.rawSavedGame())
     }
 }

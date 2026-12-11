@@ -1,29 +1,97 @@
 package com.postpole.dartlane.ui.levels
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.R
+import com.postpole.dartlane.engine.LevelCatalog
+import com.postpole.dartlane.ui.theme.NumberStyles
 import com.postpole.dartlane.ui.theme.Sizes
+import kotlinx.coroutines.flow.first
 
-/** Stub: replaced by the real level list in a later issue. */
+@Composable
+fun LevelsScreen(
+    onOpenSettings: () -> Unit,
+    onOpenLevel: (Int) -> Unit,
+    viewModel: LevelsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LevelsContent(
+        state = state,
+        onOpenSettings = onOpenSettings,
+        onOpenLevel = { level ->
+            viewModel.onLevelSelected(level)
+            onOpenLevel(level)
+        },
+    )
+}
+
+private enum class TileState { Cleared, Current, Locked }
+
+/** Stateless Levels screen. A null [state] means progress is still loading. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LevelsScreen(onOpenSettings: () -> Unit) {
+fun LevelsContent(
+    state: LevelsUiState?,
+    onOpenSettings: () -> Unit,
+    onOpenLevel: (Int) -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -36,8 +104,170 @@ fun LevelsScreen(onOpenSettings: () -> Unit) {
             )
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.levels_loading))
+        if (state == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.levels_loading))
+            }
+        } else {
+            LevelsGrid(state, onOpenLevel, Modifier.padding(padding))
         }
     }
 }
+
+@Composable
+private fun LevelsGrid(state: LevelsUiState, onOpenLevel: (Int) -> Unit, modifier: Modifier) {
+    val lastChapter = LevelCatalog.chapterOf(state.currentLevel)
+    val gridState = rememberLazyGridState()
+    val tilePx = with(LocalDensity.current) { Sizes.levelTile.roundToPx() }
+
+    // Grid items before the current tile: the Continue card, then a header and tiles per chapter.
+    val currentIndex = remember(state.currentLevel) {
+        var index = 1
+        for (chapter in 1 until lastChapter) index += 1 + LevelCatalog.levelsIn(chapter).count()
+        index + 1 + (state.currentLevel - LevelCatalog.levelsIn(lastChapter).first)
+    }
+    LaunchedEffect(Unit) {
+        val viewport = snapshotFlow { gridState.layoutInfo.viewportSize.height }.first { it > 0 }
+        gridState.scrollToItem(currentIndex, -((viewport - tilePx) / 2).coerceAtLeast(0))
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(Sizes.levelTile),
+        state = gridState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(Sizes.screenMargin),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
+            ContinueCard(state, onOpenLevel)
+        }
+        for (chapter in 1..lastChapter) {
+            val range = LevelCatalog.levelsIn(chapter)
+            item(key = "chapter-$chapter", span = { GridItemSpan(maxLineSpan) }) {
+                ChapterHeader(chapter, range.count { it in state.cleared }, range.count())
+            }
+            items(range.count(), key = { "level-${range.first + it}" }) { offset ->
+                val level = range.first + offset
+                val tileState = when {
+                    level > state.currentLevel -> TileState.Locked
+                    level in state.cleared -> TileState.Cleared
+                    else -> TileState.Current
+                }
+                LevelTile(level, tileState, onOpenLevel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(state: LevelsUiState, onOpenLevel: (Int) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(16.dp),
+    ) {
+        Text(stringResource(R.string.continue_title), style = MaterialTheme.typography.titleMedium)
+        val line = stringResource(R.string.continue_level_format, state.currentLevel) +
+            if (state.savedGameLevel == state.currentLevel) stringResource(R.string.continue_in_progress) else ""
+        Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(
+            onClick = { onOpenLevel(state.currentLevel) },
+            modifier = Modifier.padding(top = 12.dp).fillMaxWidth().height(Sizes.buttonHeight),
+        ) {
+            Text(stringResource(R.string.continue_play))
+        }
+    }
+}
+
+@Composable
+private fun ChapterHeader(chapter: Int, cleared: Int, total: Int) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Sizes.touchTargetMin),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            stringResource(R.string.chapter_format, chapter),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            pluralStringResource(R.plurals.chapter_cleared, cleared, cleared, total),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun LevelTile(level: Int, tileState: TileState, onOpenLevel: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val (container, content) = when (tileState) {
+        TileState.Cleared -> colors.primaryContainer to colors.onPrimaryContainer
+        TileState.Current -> colors.primary to colors.onPrimary
+        TileState.Locked -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+    }
+    val description = stringResource(
+        when (tileState) {
+            TileState.Cleared -> R.string.cd_level_cleared
+            TileState.Current -> R.string.cd_level_current
+            TileState.Locked -> R.string.cd_level_locked
+        },
+        level,
+    )
+    val ring = colors.tertiary
+    var base = Modifier.size(Sizes.levelTile)
+    if (tileState == TileState.Current) base = base.then(Modifier.ringBehind(ring, 2.dp, 16.dp))
+    base = base.clip(shape).background(container)
+    if (tileState != TileState.Locked) base = base.clickable(role = Role.Button) { onOpenLevel(level) }
+    Box(base.semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+            TileNumber(level, content)
+            when (tileState) {
+                TileState.Cleared -> TileIcon(Icons.Filled.Check, content)
+                TileState.Locked -> TileIcon(Icons.Filled.Lock, content)
+                TileState.Current -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.TileIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp))
+}
+
+/** Tabular figures; the size steps down until the number fits the tile (large font scales). */
+@Composable
+private fun TileNumber(level: Int, color: Color) {
+    val base: TextStyle = MaterialTheme.typography.titleMedium.copy(
+        fontFeatureSettings = NumberStyles.counter.fontFeatureSettings,
+    )
+    var size by remember(level) { mutableStateOf(base.fontSize) }
+    Text(
+        text = level.toString(),
+        style = base.copy(fontSize = size),
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        onTextLayout = { if (it.didOverflowWidth && size.value > 8f) size = (size.value * 0.9f).sp },
+    )
+}
+
+private fun Modifier.ringBehind(color: Color, width: androidx.compose.ui.unit.Dp, radius: androidx.compose.ui.unit.Dp): Modifier =
+    drawBehind {
+        val w = width.toPx()
+        // The stroke is centred on its path, so inset the path by half a width to sit fully outside.
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(-w / 2, -w / 2),
+            size = Size(size.width + w, size.height + w),
+            cornerRadius = CornerRadius(radius.toPx() + w / 2),
+            style = Stroke(w),
+        )
+    }

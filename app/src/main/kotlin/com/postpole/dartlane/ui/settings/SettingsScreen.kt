@@ -68,9 +68,6 @@ fun SettingsScreen(
     val exportJson = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> uri?.let { viewModel.exportJson(resolver, it) } }
-    val exportCsv = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/csv"),
-    ) { uri -> uri?.let { viewModel.exportCsv(resolver, it) } }
     val pickImport = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> pendingImport = uri?.toString() }
@@ -117,16 +114,12 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_export_json_hint)) },
-                modifier = Modifier.clickable { exportJson.launch(backupFileName("json")) },
+                modifier = Modifier.clickable { exportJson.launch(viewModel.backupFileName()) },
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_import_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_import_json_hint)) },
                 modifier = Modifier.clickable { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) },
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.backup_export_csv)) },
-                modifier = Modifier.clickable { exportCsv.launch(backupFileName("csv")) },
             )
             HorizontalDivider()
 
@@ -243,11 +236,6 @@ private fun ThemeMode.label(): Int = when (this) {
     ThemeMode.SYSTEM -> R.string.theme_system
     ThemeMode.LIGHT -> R.string.theme_light
     ThemeMode.DARK -> R.string.theme_dark
-}
-
-private fun backupFileName(extension: String): String {
-    val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-    return "backup-$date.$extension"
 }
 
 private fun Context.openLink(intent: Intent) {

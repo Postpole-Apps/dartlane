@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.postpole.dartlane.R
+import com.postpole.dartlane.ui.levels.LevelsContent
+import com.postpole.dartlane.ui.levels.LevelsUiState
 import com.postpole.dartlane.ui.theme.DartlaneTheme
 import org.junit.Rule
 import org.junit.Test
@@ -28,7 +30,14 @@ class NavShellTest {
     private fun show() = rule.setContent {
         DartlaneTheme(darkTheme = false) {
             // The real Settings screen needs Hilt; a stand-in exercises the navigation wiring.
-            AppNavHost(settingsScreen = { onBack, _ ->
+            AppNavHost(levelsScreen = { onSettings, onLevel ->
+                // The real Levels screen needs Hilt; the stateless content shows the same UI.
+                LevelsContent(
+                    state = LevelsUiState(currentLevel = 1, cleared = emptySet(), savedGameLevel = null),
+                    onOpenSettings = onSettings,
+                    onOpenLevel = onLevel,
+                )
+            }, settingsScreen = { onBack, _ ->
                 Text("settings-stub", Modifier.clickable(onClick = onBack))
             })
         }
@@ -37,7 +46,7 @@ class NavShellTest {
     @Test fun startsOnLevels() {
         show()
         rule.onNodeWithText(str(R.string.levels_title)).assertExists()
-        rule.onNodeWithText(str(R.string.levels_loading)).assertExists()
+        rule.onNodeWithText(str(R.string.continue_title)).assertExists()
     }
 
     @Test fun settingsButtonIsAtLeast48dp() {

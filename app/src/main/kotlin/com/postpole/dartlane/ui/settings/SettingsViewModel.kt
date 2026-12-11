@@ -67,33 +67,21 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun exportJson(resolver: ContentResolver, uri: Uri) = export(resolver, uri, "json") { backup.exportJson(it) }
+    fun backupFileName(): String = backup.fileName()
 
-    fun exportCsv(resolver: ContentResolver, uri: Uri) = export(resolver, uri, "csv") { backup.exportItemsCsv(it) }
-
-    private fun export(
-        resolver: ContentResolver,
-        uri: Uri,
-        format: String,
-        write: suspend (java.io.OutputStream) -> Int,
-    ) {
+    fun exportJson(resolver: ContentResolver, uri: Uri) {
         viewModelScope.launch {
             try {
                 val count = withContext(Dispatchers.IO) {
                     val out = resolver.openOutputStream(uri, "wt") ?: error("Could not open $uri for writing")
-                    out.use { write(it) }
+                    out.use { backup.exportJson(it) }
                 }
-                if (format == "json") {
-                    analytics.logEvent(
-                        AnalyticsEvents.BACKUP_EXPORTED,
-                        mapOf(AnalyticsParams.FORMAT to format, AnalyticsParams.ITEM_COUNT to count),
-                    )
-                }
+                analytics.logEvent(AnalyticsEvents.BACKUP_EXPORTED, mapOf(AnalyticsParams.FORMAT to "json"))
                 _events.trySend(SettingsEvent.Exported(count))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                analytics.recordNonFatal(BackupException("Export ($format) failed", e))
+                analytics.recordNonFatal(BackupException("Export failed", e))
                 _events.trySend(SettingsEvent.ExportFailed)
             }
         }
@@ -106,7 +94,7 @@ class SettingsViewModel @Inject constructor(
                     val input = resolver.openInputStream(uri) ?: error("Could not open $uri for reading")
                     input.use { backup.importJson(it) }
                 }
-                analytics.logEvent(AnalyticsEvents.BACKUP_IMPORTED, mapOf(AnalyticsParams.ITEM_COUNT to count))
+                analytics.logEvent(AnalyticsEvents.BACKUP_IMPORTED, mapOf(AnalyticsParams.FORMAT to "json"))
                 _events.trySend(SettingsEvent.Imported(count))
             } catch (e: CancellationException) {
                 throw e
