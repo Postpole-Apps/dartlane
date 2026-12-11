@@ -24,8 +24,9 @@ class GameEventsTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private val allowedKeys = setOf("level_band", "resumed", "clean", "replay")
+    private val allowedKeys = setOf("level_band", "resumed", "clean", "replay", "source")
     private val yesNo = setOf("yes", "no")
+    private val sources = setOf("free", "intro")
     private val bands = LevelBand.entries.map { it.code }.toSet()
 
     private fun assertEnumsOnly(events: List<LoggedEvent>) {
@@ -35,8 +36,49 @@ class GameEventsTest {
                 assertTrue("$key=$value is not a string", value is String)
                 val text = value as String
                 assertNull("$key=$text is numeric", text.toDoubleOrNull())
-                if (key == "level_band") assertTrue("$text is not a band", text in bands) else assertTrue("$key=$text", text in yesNo)
+                when (key) {
+                    "level_band" -> assertTrue("$text is not a band", text in bands)
+                    "source" -> assertTrue("$key=$text", text in sources)
+                    else -> assertTrue("$key=$text", text in yesNo)
+                }
             }
+        }
+    }
+
+    @Test fun hintUsedAndHintsOut_carryOnlyEnumParams() = runTest(dispatcher) {
+        val env = GameTestEnv()
+        try {
+            val analytics = RecordingAnalytics()
+            val intro = newGameViewModel(level = 2, analytics = analytics, env = env)
+            val free = newGameViewModel(level = 12, analytics = analytics, env = env)
+            advanceUntilIdle()
+            intro.onHint()
+            repeat(4) {
+                advanceUntilIdle()
+                free.onHint()
+                advanceUntilIdle()
+                free.onTap(free.state.value!!.hintDartId ?: 4)
+            }
+            advanceUntilIdle()
+
+            val events = analytics.events.toList()
+            assertEnumsOnly(events)
+            val hints = events.filter { it.name == AnalyticsEvents.HINT_USED }
+            assertEquals(
+                listOf(
+                    mapOf("level_band" to "1_10", "source" to "intro"),
+                    mapOf("level_band" to "11_50", "source" to "free"),
+                    mapOf("level_band" to "11_50", "source" to "free"),
+                    mapOf("level_band" to "11_50", "source" to "free"),
+                ),
+                hints.map { it.params },
+            )
+            val out = events.filter { it.name == AnalyticsEvents.HINTS_OUT }
+            assertEquals(listOf(mapOf("level_band" to "11_50")), out.map { it.params })
+            assertEquals("hint_used", AnalyticsEvents.HINT_USED)
+            assertEquals("hints_out", AnalyticsEvents.HINTS_OUT)
+        } finally {
+            env.close()
         }
     }
 

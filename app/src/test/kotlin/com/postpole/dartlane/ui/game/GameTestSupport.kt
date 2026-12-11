@@ -3,13 +3,25 @@ package com.postpole.dartlane.ui.game
 import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import com.postpole.dartlane.analytics.Analytics
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.postpole.dartlane.data.DefaultHintConfig
 import com.postpole.dartlane.data.FixedBoardSource
 import com.postpole.dartlane.data.GameProgress
+import com.postpole.dartlane.data.HintAllowance
+import com.postpole.dartlane.data.HintConfig
 import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LoadedGame
+import com.postpole.dartlane.data.MutableClock
+import com.postpole.dartlane.data.SettingsRepository
 import com.postpole.dartlane.engine.GameState
 import com.postpole.dartlane.review.ReviewPrompter
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import java.io.File
+import java.nio.file.Files
+import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
 
 data class LoggedEvent(val name: String, val params: Map<String, Any>)
@@ -68,12 +80,35 @@ class CountingHooks : LevelFlowHooks {
     override suspend fun beforeLeavingCleared(activity: Activity, level: Int) = Unit
 }
 
+/** Real settings and allowance on throwaway DataStore files, driven by [clock]. */
+class GameTestEnv(
+    val clock: MutableClock = MutableClock(),
+    val config: HintConfig = DefaultHintConfig(),
+) {
+    // Unconfined keeps DataStore work on the calling thread, so the test dispatcher sees it finish.
+    private val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+    private val dir: File = Files.createTempDirectory("game-test").toFile()
+    val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "settings.preferences_pb") })
+    val allowance = HintAllowance(
+        PreferenceDataStoreFactory.create(scope = scope) { File(dir, "progress.preferences_pb") },
+        clock,
+        { ZoneOffset.UTC },
+        config,
+    )
+
+    fun close() {
+        scope.cancel()
+        dir.deleteRecursively()
+    }
+}
+
 fun newGameViewModel(
     level: Int,
     progress: GameProgress = FakeProgress(),
     analytics: Analytics = RecordingAnalytics(),
     review: ReviewPrompter = FakeReview(),
     hooks: LevelFlowHooks = CountingHooks(),
+    env: GameTestEnv = GameTestEnv(),
 ) = GameViewModel(
     SavedStateHandle(mapOf("level" to level)),
     LevelRepository(FixedBoardSource(), Dispatchers.Unconfined),
@@ -81,6 +116,8 @@ fun newGameViewModel(
     hooks,
     analytics,
     review,
+    env.settings,
+    env.allowance,
 )
 
 /** CHAIN: tapping 1 bumps against 2; then 3, 2, 1, 4 clear the board. */

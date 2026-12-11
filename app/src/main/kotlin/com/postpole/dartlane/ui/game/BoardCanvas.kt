@@ -9,7 +9,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -43,10 +46,30 @@ class BoardAnimator(private val scope: CoroutineScope, private val reducedMotion
     val fadeIn = mutableStateMapOf<Int, Animatable<Float, *>>()
     val tinted = mutableStateMapOf<Int, Int>()
 
+    /** Scale of the hinted dart: 1.00 -> 1.06 -> 1.00, twice. */
+    val hintScale = Animatable(1f)
+
     private val jobs = HashMap<Int, Job>()
     private var token = 0
 
     fun isLeaving(id: Int) = id in exitOffset
+
+    fun pulseHint() {
+        if (reducedMotion) return
+        scope.launch {
+            hintScale.snapTo(1f)
+            hintScale.animateTo(
+                1f,
+                keyframes {
+                    durationMillis = HINT_PULSE_MS
+                    1.06f at HINT_PULSE_MS / 4
+                    1f at HINT_PULSE_MS / 2
+                    1.06f at HINT_PULSE_MS * 3 / 4
+                    1f at HINT_PULSE_MS
+                },
+            )
+        }
+    }
 
     fun exit(dartId: Int, travel: Int) {
         if (reducedMotion) return
@@ -117,6 +140,12 @@ class BoardAnimator(private val scope: CoroutineScope, private val reducedMotion
     }
 }
 
+const val HINT_PULSE_MS = 1_200
+
+/** Gap between a hinted dart and its outline, and the outline's stroke width. */
+private val HintOutlineGap = 2.dp
+private val HintOutlineStroke = 3.dp
+
 @Composable
 fun BoardCanvas(
     board: Board,
@@ -125,13 +154,18 @@ fun BoardCanvas(
     colors: BoardColors,
     animator: BoardAnimator,
     modifier: Modifier = Modifier,
+    hintDartId: Int? = null,
+    hintOutline: Color = Color.Unspecified,
 ) {
     val c = cellPx.toFloat()
     val paths = remember(cellPx) { (1..3).associateWith { dartPath(it, c) } }
     val occupied = remember(board, remaining) {
         buildSet<Cell> { for (d in board.darts) if (d.id in remaining) addAll(d.cells) }
     }
-    val dotRadius = with(LocalDensity.current) { 1.5.dp.toPx() }
+    val density = LocalDensity.current
+    val dotRadius = with(density) { 1.5.dp.toPx() }
+    val outlineGap = with(density) { HintOutlineGap.toPx() }
+    val outlineStroke = with(density) { HintOutlineStroke.toPx() }
     Canvas(modifier.fillMaxSize()) {
         for (y in 0 until board.height) for (x in 0 until board.width) {
             if (Cell(x, y) !in occupied) {
@@ -144,17 +178,40 @@ fun BoardCanvas(
             val forward = (animator.exitOffset[id]?.value ?: 0f) + (animator.bumpOffset[id]?.value ?: 0f)
             val side = animator.shake[id]?.value ?: 0f
             val alpha = (animator.exitAlpha[id]?.value ?: 1f) * (animator.fadeIn[id]?.value ?: 1f)
-            val color: Color = if (id in animator.tinted) colors.dartBump else colors.dart
+            val hinted = id == hintDartId && id in remaining
+            val color: Color = when {
+                id in animator.tinted -> colors.dartBump
+                hinted -> colors.dartHint
+                else -> colors.dart
+            }
             val alongX = animator.shakeAlongX[id] == true
             val head = Offset(
                 (dart.head.x + 0.5f + dart.dir.dx * forward) * c + if (alongX) side else 0f,
                 (dart.head.y + 0.5f + dart.dir.dy * forward) * c + if (alongX) 0f else side,
             )
-            withTransform({
-                translate(head.x, head.y)
-                rotate(dart.dir.degrees, Offset.Zero)
-            }) {
-                drawPath(paths.getValue(dart.length.coerceIn(1, 3)), color, alpha)
+            val pulse = if (hinted) animator.hintScale.value else 1f
+            val left = dart.cells.minOf { it.x } * c
+            val top = dart.cells.minOf { it.y } * c
+            val right = (dart.cells.maxOf { it.x } + 1) * c
+            val bottom = (dart.cells.maxOf { it.y } + 1) * c
+            withTransform({ scale(pulse, pulse, Offset((left + right) / 2f, (top + bottom) / 2f)) }) {
+                if (hinted && hintOutline != Color.Unspecified) {
+                    // The stroke is centred on its path, so push the path out by half of it as well.
+                    val inflate = outlineGap + outlineStroke / 2f
+                    drawRoundRect(
+                        color = hintOutline,
+                        topLeft = Offset(left - inflate, top - inflate),
+                        size = Size(right - left + inflate * 2f, bottom - top + inflate * 2f),
+                        cornerRadius = CornerRadius(c * 0.25f + inflate),
+                        style = Stroke(width = outlineStroke),
+                    )
+                }
+                withTransform({
+                    translate(head.x, head.y)
+                    rotate(dart.dir.degrees, Offset.Zero)
+                }) {
+                    drawPath(paths.getValue(dart.length.coerceIn(1, 3)), color, alpha)
+                }
             }
         }
     }

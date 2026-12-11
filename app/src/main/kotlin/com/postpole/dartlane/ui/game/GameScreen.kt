@@ -106,7 +106,10 @@ fun GameScreen(
 
     val reduced = remember(context) { isReducedMotion(context) }
     SideEffect { viewModel.reducedMotion = reduced }
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
+    // Catches a local midnight that passed while the app was in the background.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
     DisposableEffect(viewModel) { onDispose { viewModel.onStop() } }
 
     val leave: () -> Unit = {
@@ -128,10 +131,13 @@ fun GameScreen(
         state = current,
         effects = viewModel.effects,
         reducedMotion = reduced,
+        hapticsEnabled = hapticsEnabled,
         onBack = leave,
         onTap = viewModel::onTap,
         onUndo = viewModel::onUndo,
         onRestart = viewModel::onRestart,
+        onHint = viewModel::onHint,
+        onHintsOutDismiss = viewModel::onHintsOutDismissed,
         onNext = {
             scope.launch {
                 context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
@@ -161,6 +167,9 @@ fun GameContent(
     onRestart: () -> Unit,
     onNext: () -> Unit,
     onLevels: () -> Unit,
+    hapticsEnabled: Boolean = true,
+    onHint: () -> Unit = {},
+    onHintsOutDismiss: () -> Unit = {},
 ) {
     var confirmRestart by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -191,6 +200,8 @@ fun GameContent(
                     ControlBar(
                         canUndo = state.canUndo,
                         canRestart = state.canRestart,
+                        hintsLeft = state.hintsLeft,
+                        onHint = onHint,
                         onUndo = onUndo,
                         onRestart = {
                             if (state.taps <= GameViewModel.RESTART_CONFIRM_ABOVE_TAPS) onRestart() else confirmRestart = true
@@ -203,10 +214,14 @@ fun GameContent(
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (state != null) {
                 StatusRow(state)
-                BoardArea(state, effects, reducedMotion, onTap, Modifier.weight(1f))
+                if (state.tipLevel != null && !state.cleared) {
+                    IntroTip(state.tipLevel, Modifier.padding(horizontal = Sizes.screenMargin))
+                }
+                BoardArea(state, effects, reducedMotion, hapticsEnabled, onTap, Modifier.weight(1f))
             }
         }
     }
+    if (state?.hintsOutVisible == true) HintsOutSheet(onDismiss = onHintsOutDismiss)
     if (confirmRestart) {
         AlertDialog(
             onDismissRequest = { confirmRestart = false },
@@ -267,6 +282,7 @@ private fun BoardArea(
     state: GameUiState,
     effects: Flow<GameEffect>,
     reducedMotion: Boolean,
+    hapticsEnabled: Boolean,
     onTap: (Int) -> Unit,
     modifier: Modifier,
 ) {
@@ -281,7 +297,7 @@ private fun BoardArea(
         val gridH = with(density) { (cellPx * board.height).toDp() }
         val scrollModifier = if (size.needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier
         Box(Modifier.fillMaxSize().then(scrollModifier), contentAlignment = Alignment.Center) {
-            Board(state, cellPx, gridW, gridH, effects, reducedMotion, onTap)
+            Board(state, cellPx, gridW, gridH, effects, reducedMotion, hapticsEnabled, onTap)
         }
     }
 }
@@ -294,10 +310,13 @@ private fun Board(
     gridH: androidx.compose.ui.unit.Dp,
     effects: Flow<GameEffect>,
     reducedMotion: Boolean,
+    hapticsEnabled: Boolean,
     onTap: (Int) -> Unit,
 ) {
     val board = state.board
     val colors = LocalBoardColors.current
+    val hintOutline = MaterialTheme.colorScheme.tertiary
+    val currentHaptics by rememberUpdatedState(hapticsEnabled)
     val density = LocalDensity.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -306,20 +325,42 @@ private fun Board(
     val currentRemaining by rememberUpdatedState(state.remaining)
     val currentOnTap by rememberUpdatedState(onTap)
 
+    val hapticSink = remember(view) {
+        HapticSink { kind ->
+            when (kind) {
+                HapticKind.Exit -> view.performExitHaptic()
+                HapticKind.Bump -> view.performBumpHaptic()
+            }
+        }
+    }
     LaunchedEffect(effects, animator) {
         effects.collect { effect ->
             when (effect) {
-                is GameEffect.Exit -> {
-                    animator.exit(effect.dartId, effect.travel)
-                    view.performExitHaptic()
-                }
+                is GameEffect.Exit -> animator.exit(effect.dartId, effect.travel)
                 is GameEffect.Bump -> {
                     val dart = board.darts.first { it.id == effect.dartId }
                     animator.bump(effect.dartId, effect.blockerId, effect.gap, dart.dir, shakePx)
-                    view.performBumpHaptic()
                 }
                 is GameEffect.Restore -> animator.restore(effect.dartId)
             }
+            dispatchHaptic(currentHaptics, effect, hapticSink)
+        }
+    }
+
+    val hintedDart = board.darts.firstOrNull { it.id == state.hintDartId && it.id in state.remaining }
+    val hintAnnouncement = hintedDart?.let {
+        stringResource(
+            R.string.a11y_hint_format,
+            stringResource(it.dir.label()),
+            it.cells.minOf { cell -> cell.y } + 1,
+            it.cells.minOf { cell -> cell.x } + 1,
+        )
+    }
+    // Keyed on the nonce, so tapping Hint again re-announces and pulses the same dart.
+    LaunchedEffect(state.hintNonce, hintedDart?.id, animator) {
+        if (hintAnnouncement != null) {
+            animator.pulseHint()
+            view.announceForAccessibility(hintAnnouncement)
         }
     }
 
@@ -340,13 +381,24 @@ private fun Board(
             },
     ) {
         Box(Modifier.padding(CardPadding).size(gridW, gridH)) {
-            BoardCanvas(board, state.remaining, cellPx, colors, animator)
+            BoardCanvas(
+                board, state.remaining, cellPx, colors, animator,
+                hintDartId = state.hintDartId,
+                hintOutline = hintOutline,
+            )
             // Semantics only: touches are resolved by the single pointerInput above.
             for (dart in board.darts) {
                 if (dart.id in state.remaining) DartSemantics(dart, cellPx, onTap)
             }
         }
     }
+}
+
+private fun Dir.label(): Int = when (this) {
+    Dir.UP -> R.string.dir_up
+    Dir.DOWN -> R.string.dir_down
+    Dir.LEFT -> R.string.dir_left
+    Dir.RIGHT -> R.string.dir_right
 }
 
 @Composable
@@ -357,14 +409,7 @@ private fun DartSemantics(dart: Dart, cellPx: Int, onTap: (Int) -> Unit) {
     val top = dart.cells.minOf { it.y } * cellPx - slack
     val width = (dart.cells.maxOf { it.x } + 1) * cellPx + slack - left
     val height = (dart.cells.maxOf { it.y } + 1) * cellPx + slack - top
-    val direction = stringResource(
-        when (dart.dir) {
-            Dir.UP -> R.string.dir_up
-            Dir.DOWN -> R.string.dir_down
-            Dir.LEFT -> R.string.dir_left
-            Dir.RIGHT -> R.string.dir_right
-        },
-    )
+    val direction = stringResource(dart.dir.label())
     // Row and column are 1-based and name the dart's top-left cell.
     val description = stringResource(
         R.string.cd_dart_format,
@@ -390,7 +435,14 @@ private fun DartSemantics(dart: Dart, cellPx: Int, onTap: (Int) -> Unit) {
 }
 
 @Composable
-private fun ControlBar(canUndo: Boolean, canRestart: Boolean, onUndo: () -> Unit, onRestart: () -> Unit) {
+private fun ControlBar(
+    canUndo: Boolean,
+    canRestart: Boolean,
+    hintsLeft: Int?,
+    onHint: () -> Unit,
+    onUndo: () -> Unit,
+    onRestart: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -399,7 +451,6 @@ private fun ControlBar(canUndo: Boolean, canRestart: Boolean, onUndo: () -> Unit
             .heightIn(min = 80.dp)
             .padding(horizontal = Sizes.screenMargin),
         verticalAlignment = Alignment.CenterVertically,
-        // The Hint button goes between these two in a later issue.
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         FilledTonalButton(
@@ -411,6 +462,7 @@ private fun ControlBar(canUndo: Boolean, canRestart: Boolean, onUndo: () -> Unit
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.undo), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        HintButton(hintsLeft = hintsLeft, onClick = onHint)
         FilledTonalButton(
             onClick = onRestart,
             enabled = canRestart,

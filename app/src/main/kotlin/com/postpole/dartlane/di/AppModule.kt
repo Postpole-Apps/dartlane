@@ -14,7 +14,10 @@ import com.postpole.dartlane.billing.BillingGateway
 import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.billing.PlayBillingGateway
 import com.postpole.dartlane.data.AppDatabase
+import com.postpole.dartlane.data.DefaultHintConfig
 import com.postpole.dartlane.data.GeneratedLevelSource
+import com.postpole.dartlane.data.HintConfig
+import com.postpole.dartlane.data.ZoneSource
 import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LevelResultDao
 import com.postpole.dartlane.data.LevelSource
@@ -31,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.time.Clock
+import java.time.ZoneId
 import javax.inject.Named
 import javax.inject.Singleton
 
@@ -63,6 +67,13 @@ object AppModule {
     @Provides
     @Singleton
     fun provideClock(): Clock = Clock.systemDefaultZone()
+
+    @Provides
+    fun provideZoneSource(): ZoneSource = ZoneSource { ZoneId.systemDefault() }
+
+    // Issue 07 swaps this for the Remote Config backed implementation.
+    @Provides
+    fun provideHintConfig(): HintConfig = DefaultHintConfig()
 
     @Provides
     @Singleton
