@@ -100,6 +100,7 @@ class GameViewModel @Inject constructor(
     private var game: GameState? = null
     private var hintDartId: Int? = null
     private var hintTick = 0
+    private var hintBusy = false
     private var hintsLeft: Int? = null
     private var hintsOutOpen = false
     private var showTip = false
@@ -147,8 +148,9 @@ class GameViewModel @Inject constructor(
     fun onTap(dartId: Int) {
         val current = game ?: return
         if (cleared) return
-        hintDartId = null
         val (next, outcome) = Rules.tap(current, dartId)
+        if (outcome == TapOutcome.Ignored) return
+        hintDartId = null
         when (outcome) {
             TapOutcome.Ignored -> return
             is TapOutcome.Exit -> {
@@ -173,22 +175,33 @@ class GameViewModel @Inject constructor(
     fun onHint() {
         val current = game ?: return
         if (cleared || current.isComplete) return
-        if (hintDartId != null) {
-            // The hint is already on screen: say it again, and don't use another one.
+        if (hintDartId != null || hintBusy) {
+            // The hint is on screen or on its way: say it again, and don't use another one.
             hintTick++
             publish()
             return
         }
+        hintBusy = true
         viewModelScope.launch {
+            try {
+                runHint()
+            } finally {
+                hintBusy = false
+            }
+        }
+    }
+
+    private suspend fun runHint() {
+        run {
             val unlimited = hasUnlimitedHints
             if (!unlimited && !hintBudget.consume()) {
                 hintsOutOpen = true
                 analytics.logEvent(AnalyticsEvents.HINTS_OUT, mapOf(AnalyticsParams.LEVEL_BAND to band))
                 publish()
-                return@launch
+                return
             }
-            val latest = game ?: return@launch
-            val id = HintPicker.pick(latest) ?: return@launch
+            val latest = game ?: return
+            val id = HintPicker.pick(latest) ?: return
             game = Rules.withHint(latest)
             dirty = true
             hintDartId = id

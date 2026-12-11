@@ -50,9 +50,19 @@ class ThemeContrastTest {
         check("$label dartHint/boardBackground", b.dartHint, b.boardBackground, 3.0)
     }
 
+    /** The intro tip card (secondaryContainer) and the hint outline (tertiary on the board). */
+    private fun hintAndTip(label: String, s: ColorScheme, b: BoardColors) {
+        check("$label tip onSecondaryContainer/secondaryContainer", s.onSecondaryContainer, s.secondaryContainer, 4.5)
+        check("$label hint outline tertiary/boardBackground", s.tertiary, b.boardBackground, 3.0)
+    }
+
     @Test fun lightScheme() = text("light", SlateLaneLight)
 
     @Test fun darkScheme() = text("dark", SlateLaneDark)
+
+    @Test fun lightHintAndTip() = hintAndTip("light", SlateLaneLight, BoardColorsLight)
+
+    @Test fun darkHintAndTip() = hintAndTip("dark", SlateLaneDark, BoardColorsDark)
 
     @Test fun lightBoard() = board("light", BoardColorsLight)
 

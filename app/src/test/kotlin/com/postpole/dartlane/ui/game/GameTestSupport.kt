@@ -74,13 +74,14 @@ class CountingHooks : LevelFlowHooks {
     override suspend fun beforeLeavingCleared(activity: Activity, level: Int) = Unit
 }
 
-class FakeHintBudget(initial: Int = 3) : HintBudget {
+class FakeHintBudget(initial: Int = 3, private val consumeDelayMs: Long = 0) : HintBudget {
     private val left = MutableStateFlow(initial)
     val consumed = AtomicInteger(0)
 
     override val remainingToday: Flow<Int> = left
 
     override suspend fun consume(): Boolean {
+        if (consumeDelayMs > 0) kotlinx.coroutines.delay(consumeDelayMs)
         if (left.value <= 0) return false
         left.value -= 1
         consumed.incrementAndGet()

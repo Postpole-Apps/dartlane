@@ -93,7 +93,25 @@ class GameEventsTest {
         assertEquals(null, vm.state.value!!.hintDartId)
     }
 
-    @Test fun startCompleteAndRestart_carryOnlyEnumParams() = runTest(dispatcher) {
+    @Test fun doubleTapWhileConsumeSuspends_usesOnlyOneHint() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val budget = FakeHintBudget(initial = 3, consumeDelayMs = 100)
+        val vm = newGameViewModel(level = 12, analytics = analytics, hintBudget = budget)
+        advanceUntilIdle()
+        vm.onHint()
+        vm.onHint() // back-to-back, the first consume() is still suspended
+        advanceUntilIdle()
+        assertEquals(1, budget.consumed.get())
+        assertEquals(1, analytics.events.count { it.name == AnalyticsEvents.HINT_USED })
+        assertEquals(2, vm.state.value!!.hintsLeft)
+        assertEquals(3, vm.state.value!!.hintDartId)
+        // A third tap, once the hint is shown, is still a repeat.
+        vm.onHint()
+        advanceUntilIdle()
+        assertEquals(1, budget.consumed.get())
+    }
+
+    @Test fun startCompleteAndRestart_carryOnlyEnumParams()= runTest(dispatcher) {
         val analytics = RecordingAnalytics()
         val vm = newGameViewModel(level = 12, analytics = analytics)
         advanceUntilIdle()
