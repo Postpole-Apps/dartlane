@@ -4,6 +4,35 @@
     <string name="levels_title">Levels</string>
     <string name="levels_loading">Loading levels…</string>
     <string name="game_title_format">Level %1$d</string>
+    <plurals name="darts_left">
+        <item quantity="one">%1$d dart left</item>
+        <item quantity="other">%1$d darts left</item>
+    </plurals>
+    <plurals name="bumps_count">
+        <item quantity="one">%1$d bump</item>
+        <item quantity="other">%1$d bumps</item>
+    </plurals>
+    <plurals name="taps_count">
+        <item quantity="one">%1$d tap</item>
+        <item quantity="other">%1$d taps</item>
+    </plurals>
+    <string name="undo">Undo</string>
+    <string name="restart">Restart</string>
+    <string name="restart_title">Restart this level?</string>
+    <string name="restart_message">Every dart goes back to its place.</string>
+    <string name="cd_dart_format">Dart pointing %1$s, %2$d cells long, row %3$d, column %4$d</string>
+    <string name="cd_dart_action">Slide</string>
+    <string name="dir_up">up</string>
+    <string name="dir_down">down</string>
+    <string name="dir_left">left</string>
+    <string name="dir_right">right</string>
+    <string name="a11y_exit">Cleared</string>
+    <string name="a11y_bump">Blocked</string>
+    <string name="cleared_title_format">Level %1$d cleared</string>
+    <string name="cleared_stats_format">%1$s · %2$s</string>
+    <string name="cleared_clean">Clean clear: no bumps</string>
+    <string name="next_level">Next level</string>
+    <string name="back_to_levels">Levels</string>
     <string name="cd_settings">Settings</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_pro">Pro</string>

@@ -1,26 +1,168 @@
 package com.postpole.dartlane.ui.game
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.R
+import com.postpole.dartlane.engine.Dart
+import com.postpole.dartlane.engine.Dir
+import com.postpole.dartlane.review.launchInAppReview
+import com.postpole.dartlane.ui.theme.LocalBoardColors
+import com.postpole.dartlane.ui.theme.NumberStyles
+import com.postpole.dartlane.ui.theme.Sizes
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlin.math.floor
 
-/** Stub: replaced by the real board in a later issue. [level] is the plain level number. */
+private val CardPadding = 12.dp
+private val HitSlack = 4.dp
+
+/** [level] is the plain level number. [onNext] opens the next level in place of this one. */
+@Composable
+fun GameScreen(
+    level: Int,
+    onBack: () -> Unit,
+    onNext: (Int) -> Unit,
+    viewModel: GameViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hooks = viewModel.hooks
+
+    val reduced = remember(context) { isReducedMotion(context) }
+    SideEffect { viewModel.reducedMotion = reduced }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
+    DisposableEffect(viewModel) { onDispose { viewModel.onStop() } }
+
+    val leave: () -> Unit = {
+        viewModel.onStop()
+        onBack()
+    }
+    BackHandler(onBack = leave)
+
+    val current = state
+    LaunchedEffect(current?.reviewRequested) {
+        if (current?.reviewRequested == true) {
+            context.findActivity()?.let { launchInAppReview(it) }
+            viewModel.onReviewHandled()
+        }
+    }
+
+    GameContent(
+        level = level,
+        state = current,
+        effects = viewModel.effects,
+        reducedMotion = reduced,
+        onBack = leave,
+        onTap = viewModel::onTap,
+        onUndo = viewModel::onUndo,
+        onRestart = viewModel::onRestart,
+        onNext = {
+            scope.launch {
+                context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
+                onNext(level + 1)
+            }
+        },
+        onLevels = {
+            scope.launch {
+                context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
+                onBack()
+            }
+        },
+    )
+}
+
+/** Stateless game screen. A null [state] means the board is still loading. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GameScreen(level: Int, onBack: () -> Unit) {
+fun GameContent(
+    level: Int,
+    state: GameUiState?,
+    effects: Flow<GameEffect>,
+    reducedMotion: Boolean,
+    onBack: () -> Unit,
+    onTap: (Int) -> Unit,
+    onUndo: () -> Unit,
+    onRestart: () -> Unit,
+    onNext: () -> Unit,
+    onLevels: () -> Unit,
+) {
+    var confirmRestart by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -34,7 +176,271 @@ fun GameScreen(level: Int, onBack: () -> Unit) {
                 },
             )
         },
+        bottomBar = {
+            if (state != null) {
+                if (state.cleared) {
+                    ClearedCard(
+                        level = state.level,
+                        taps = state.taps,
+                        bumps = state.bumps,
+                        hasNext = state.hasNext,
+                        onNext = onNext,
+                        onLevels = onLevels,
+                    )
+                } else {
+                    ControlBar(
+                        canUndo = state.canUndo,
+                        canRestart = state.canRestart,
+                        onUndo = onUndo,
+                        onRestart = {
+                            if (state.taps <= GameViewModel.RESTART_CONFIRM_ABOVE_TAPS) onRestart() else confirmRestart = true
+                        },
+                    )
+                }
+            }
+        },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding))
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (state != null) {
+                StatusRow(state)
+                BoardArea(state, effects, reducedMotion, onTap, Modifier.weight(1f))
+            }
+        }
     }
+    if (confirmRestart) {
+        AlertDialog(
+            onDismissRequest = { confirmRestart = false },
+            title = { Text(stringResource(R.string.restart_title)) },
+            text = { Text(stringResource(R.string.restart_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRestart = false
+                    onRestart()
+                }) { Text(stringResource(R.string.restart)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestart = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun StatusRow(state: GameUiState) {
+    val left = pluralStringResource(R.plurals.darts_left, state.remaining.size, state.remaining.size)
+    val bumps = pluralStringResource(R.plurals.bumps_count, state.bumps, state.bumps)
+    val announcement = when (state.lastResult) {
+        TapResult.None -> null
+        TapResult.Cleared -> stringResource(R.string.a11y_exit)
+        TapResult.Blocked -> stringResource(R.string.a11y_bump)
+    }
+    val description = listOfNotNull(announcement, left, bumps).joinToString(". ")
+    val style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = NumberStyles.counter.fontFeatureSettings)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .padding(horizontal = Sizes.screenMargin)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                liveRegion = LiveRegionMode.Polite
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            left,
+            style = style,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            bumps,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun BoardArea(
+    state: GameUiState,
+    effects: Flow<GameEffect>,
+    reducedMotion: Boolean,
+    onTap: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    val board = state.board
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val availW = minOf(maxWidth - Sizes.screenMargin * 2, Sizes.boardMaxWidth) - CardPadding * 2
+        val availH = maxHeight - CardPadding * 2
+        val size = cellSize(availW, availH, board.width, board.height)
+        val cellPx = floor(with(density) { size.cell.toPx() }).toInt()
+        val gridW = with(density) { (cellPx * board.width).toDp() }
+        val gridH = with(density) { (cellPx * board.height).toDp() }
+        val scrollModifier = if (size.needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        Box(Modifier.fillMaxSize().then(scrollModifier), contentAlignment = Alignment.Center) {
+            Board(state, cellPx, gridW, gridH, effects, reducedMotion, onTap)
+        }
+    }
+}
+
+@Composable
+private fun Board(
+    state: GameUiState,
+    cellPx: Int,
+    gridW: androidx.compose.ui.unit.Dp,
+    gridH: androidx.compose.ui.unit.Dp,
+    effects: Flow<GameEffect>,
+    reducedMotion: Boolean,
+    onTap: (Int) -> Unit,
+) {
+    val board = state.board
+    val colors = LocalBoardColors.current
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val animator = remember(board, reducedMotion) { BoardAnimator(scope, reducedMotion) }
+    val shakePx = with(density) { 2.dp.toPx() }
+    val currentRemaining by rememberUpdatedState(state.remaining)
+    val currentOnTap by rememberUpdatedState(onTap)
+
+    LaunchedEffect(effects, animator) {
+        effects.collect { effect ->
+            when (effect) {
+                is GameEffect.Exit -> {
+                    animator.exit(effect.dartId, effect.travel)
+                    view.performExitHaptic()
+                }
+                is GameEffect.Bump -> {
+                    val dart = board.darts.first { it.id == effect.dartId }
+                    animator.bump(effect.dartId, effect.blockerId, effect.gap, dart.dir, shakePx)
+                    view.performBumpHaptic()
+                }
+                is GameEffect.Restore -> animator.restore(effect.dartId)
+            }
+        }
+    }
+
+    val padPx = with(density) { CardPadding.toPx() }
+    val slackPx = with(density) { HitSlack.toPx() }
+    Box(
+        Modifier
+            .size(gridW + CardPadding * 2, gridH + CardPadding * 2)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.boardBackground)
+            .pointerInput(board, cellPx) {
+                detectTapGestures { tap ->
+                    val id = resolveTap(
+                        board, cellPx.toFloat(), Offset(tap.x - padPx, tap.y - padPx), slackPx, currentRemaining,
+                    )
+                    if (id != null) currentOnTap(id)
+                }
+            },
+    ) {
+        Box(Modifier.padding(CardPadding).size(gridW, gridH)) {
+            BoardCanvas(board, state.remaining, cellPx, colors, animator)
+            // Semantics only: touches are resolved by the single pointerInput above.
+            for (dart in board.darts) {
+                if (dart.id in state.remaining) DartSemantics(dart, cellPx, onTap)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DartSemantics(dart: Dart, cellPx: Int, onTap: (Int) -> Unit) {
+    val density = LocalDensity.current
+    val slack = with(density) { HitSlack.roundToPx() }
+    val left = dart.cells.minOf { it.x } * cellPx - slack
+    val top = dart.cells.minOf { it.y } * cellPx - slack
+    val width = (dart.cells.maxOf { it.x } + 1) * cellPx + slack - left
+    val height = (dart.cells.maxOf { it.y } + 1) * cellPx + slack - top
+    val direction = stringResource(
+        when (dart.dir) {
+            Dir.UP -> R.string.dir_up
+            Dir.DOWN -> R.string.dir_down
+            Dir.LEFT -> R.string.dir_left
+            Dir.RIGHT -> R.string.dir_right
+        },
+    )
+    // Row and column are 1-based and name the dart's top-left cell.
+    val description = stringResource(
+        R.string.cd_dart_format,
+        direction,
+        dart.length,
+        dart.cells.minOf { it.y } + 1,
+        dart.cells.minOf { it.x } + 1,
+    )
+    val action = stringResource(R.string.cd_dart_action)
+    Box(
+        Modifier
+            .offset { IntOffset(left, top) }
+            .size(with(density) { width.toDp() }, with(density) { height.toDp() })
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                onClick(label = action) {
+                    onTap(dart.id)
+                    true
+                }
+            },
+    )
+}
+
+@Composable
+private fun ControlBar(canUndo: Boolean, canRestart: Boolean, onUndo: () -> Unit, onRestart: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .navigationBarsPadding()
+            .heightIn(min = 80.dp)
+            .padding(horizontal = Sizes.screenMargin),
+        verticalAlignment = Alignment.CenterVertically,
+        // The Hint button goes between these two in a later issue.
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        FilledTonalButton(
+            onClick = onUndo,
+            enabled = canUndo,
+            modifier = Modifier.heightIn(min = Sizes.touchTargetMin),
+        ) {
+            Icon(painterResource(R.drawable.ic_undo), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.undo), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        FilledTonalButton(
+            onClick = onRestart,
+            enabled = canRestart,
+            modifier = Modifier.heightIn(min = Sizes.touchTargetMin),
+        ) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.restart), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** True when the system animation scale is 0, i.e. the user turned animations off. */
+fun isReducedMotion(context: Context): Boolean =
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+private fun View.performExitHaptic() {
+    performHapticFeedback(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.KEYBOARD_TAP,
+    )
+}
+
+private fun View.performBumpHaptic() {
+    performHapticFeedback(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
+    )
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

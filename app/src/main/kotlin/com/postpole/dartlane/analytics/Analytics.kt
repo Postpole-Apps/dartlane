@@ -12,6 +12,9 @@ object AnalyticsEvents {
     const val LEVEL_SELECTED = "level_selected"
     const val BACKUP_EXPORTED = "backup_exported"
     const val BACKUP_IMPORTED = "backup_imported"
+    const val LEVEL_START = "level_start"
+    const val LEVEL_COMPLETE = "level_complete"
+    const val LEVEL_RESTART = "level_restart"
 }
 
 object AnalyticsParams {
@@ -22,6 +25,11 @@ object AnalyticsParams {
     const val ITEM_COUNT = "item_count"
     const val FORMAT = "format"
     const val LEVEL_BAND = "level_band"
+    const val RESUMED = "resumed"
+    const val CLEAN = "clean"
+    const val REPLAY = "replay"
+    const val YES = "yes"
+    const val NO = "no"
 }
 
 /**
