@@ -134,6 +134,10 @@ class GameViewModel @Inject constructor(
     val hapticsEnabled: StateFlow<Boolean> =
         settings.hapticsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    /** Whether exits and bumps play a sound; read by the screen. */
+    val soundEnabled: StateFlow<Boolean> =
+        settings.soundEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     init {
         viewModelScope.launch { load() }
         if (!hasUnlimitedHints) {

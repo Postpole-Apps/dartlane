@@ -69,6 +69,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+    val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
     var showHowToPlay by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
@@ -120,6 +121,7 @@ fun SettingsScreen(
                     Switch(checked = hapticsEnabled, onCheckedChange = viewModel::setHapticsEnabled)
                 },
             )
+            SoundSettingRow(checked = soundEnabled, onCheckedChange = viewModel::setSoundEnabled)
             HorizontalDivider()
 
             SectionHeader(R.string.settings_section_appearance)
@@ -262,6 +264,15 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+/** The Settings → Game "Sound" switch. */
+@Composable
+internal fun SoundSettingRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_sound)) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
+    )
 }
 
 @Composable

@@ -137,7 +137,10 @@ class FakeGameSettings(haptics: Boolean = true) : GameSettings {
     val haptics = MutableStateFlow(haptics)
     private val seen = MutableStateFlow(emptySet<Int>())
 
+    val sound = MutableStateFlow(true)
+
     override val hapticsEnabled: Flow<Boolean> = this.haptics
+    override val soundEnabled: Flow<Boolean> = sound
 
     override fun tipSeen(level: Int): Flow<Boolean> = seen.map { level in it || level !in 1..2 }
 
