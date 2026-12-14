@@ -1,11 +1,14 @@
 package com.postpole.dartlane.ui.game
 
+import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
+import com.postpole.dartlane.ads.NoRewardedHints
+import com.postpole.dartlane.ads.RewardedHints
 import com.postpole.dartlane.data.GameProgress
 import com.postpole.dartlane.data.GameSettings
 import com.postpole.dartlane.data.HintBudget
@@ -83,6 +86,7 @@ class GameViewModel @Inject constructor(
     private val review: ReviewPrompter,
     private val hintBudget: HintBudget,
     private val settings: GameSettings,
+    private val rewarded: RewardedHints = NoRewardedHints,
 ) : ViewModel() {
     val level: Int = (savedStateHandle.get<Int>("level") ?: 1).coerceIn(1, MAX_LEVEL)
 
@@ -118,6 +122,13 @@ class GameViewModel @Inject constructor(
     private val band get() = LevelBand.of(level).code
 
     private val hasUnlimitedHints get() = level <= UNLIMITED_HINT_MAX_LEVEL
+
+    /** True when the "Watch an ad for 1 hint" offer may be shown in the no-hints sheet. */
+    val rewardedAvailable: StateFlow<Boolean> =
+        rewarded.available.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Set while a rewarded hint is being used, so `hint_used` says where the hint came from. */
+    private var rewardedHint = false
 
     /** Whether taps vibrate; read by the screen. */
     val hapticsEnabled: StateFlow<Boolean> =
@@ -237,11 +248,39 @@ class GameViewModel @Inject constructor(
                 AnalyticsEvents.HINT_USED,
                 mapOf(
                     AnalyticsParams.LEVEL_BAND to band,
-                    AnalyticsParams.SOURCE to if (unlimited) AnalyticsParams.SOURCE_INTRO else AnalyticsParams.SOURCE_FREE,
+                    AnalyticsParams.SOURCE to when {
+                        rewardedHint -> AnalyticsParams.SOURCE_REWARDED
+                        unlimited -> AnalyticsParams.SOURCE_INTRO
+                        else -> AnalyticsParams.SOURCE_FREE
+                    },
                 ),
             )
             scheduleSave()
             publish()
+        }
+    }
+
+    /**
+     * "Watch an ad for 1 hint". Only an earned reward grants anything: exactly one hint, which is
+     * then shown. Closing the ad early leaves the sheet as it was.
+     */
+    fun onWatchRewardedHint(activity: Activity) {
+        if (hintBusy) return
+        hintBusy = true
+        viewModelScope.launch {
+            try {
+                if (!rewarded.show(activity)) return@launch
+                hintBudget.grantOne()
+                hintsOutOpen = false
+                rewardedHint = true
+                try {
+                    runHint()
+                } finally {
+                    rewardedHint = false
+                }
+            } finally {
+                hintBusy = false
+            }
         }
     }
 
@@ -360,7 +399,7 @@ class GameViewModel @Inject constructor(
             cleared = true
             if (!replay && level >= REVIEW_FROM_LEVEL && review.recordPositiveAction()) reviewRequested = true
             publish()
-            hooks.onLevelCleared(level)
+            hooks.onLevelCleared(level, firstClear = !replay)
         }
     }
 

@@ -3,6 +3,9 @@ package com.postpole.dartlane.ui.game
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -21,12 +24,16 @@ import com.postpole.dartlane.R
 import com.postpole.dartlane.ui.theme.Sizes
 
 /**
- * Shown when a hint is asked for with none left today. [extraSlot] is the empty place above OK where
- * the optional rewarded hint will go; it is empty for now.
+ * Shown when a hint is asked for with none left today. When [rewardedAvailable] (the policy allows
+ * it and an ad is loaded) the optional "Watch an ad for 1 hint" button sits above OK.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HintsOutSheet(onDismiss: () -> Unit, extraSlot: @Composable () -> Unit = {}) {
+fun HintsOutSheet(
+    onDismiss: () -> Unit,
+    rewardedAvailable: Boolean = false,
+    onWatchRewarded: () -> Unit = {},
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -42,7 +49,14 @@ fun HintsOutSheet(onDismiss: () -> Unit, extraSlot: @Composable () -> Unit = {})
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            extraSlot()
+            if (rewardedAvailable) {
+                OutlinedButton(
+                    onClick = onWatchRewarded,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.touchTargetMin),
+                ) {
+                    Text(stringResource(R.string.hint_rewarded), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(R.string.ok))
             }

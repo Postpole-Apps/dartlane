@@ -2,6 +2,7 @@ package com.postpole.dartlane.ui.levels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.postpole.dartlane.ads.AdsController
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
@@ -40,7 +41,11 @@ fun levelsUiState(current: Int, results: List<LevelResult>, saved: Int?): Levels
 class LevelsViewModel @Inject constructor(
     progress: ProgressRepository,
     private val analytics: Analytics,
+    ads: AdsController,
 ) : ViewModel() {
+    /** Whether the Levels banner may show; false at once when Remove ads is owned. */
+    val bannerAllowed: StateFlow<Boolean> = ads.bannerAllowed
+
     /** Null until the first values arrive from storage. */
     val state: StateFlow<LevelsUiState?> = combine(
         progress.currentLevel,

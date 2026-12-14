@@ -103,6 +103,7 @@ fun GameScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
     val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
+    val rewardedAvailable by viewModel.rewardedAvailable.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hooks = viewModel.hooks
@@ -140,6 +141,8 @@ fun GameScreen(
         onHint = viewModel::onHint,
         onHintsOutDismiss = viewModel::onHintsOutDismissed,
         onReplay = viewModel::onReplay,
+        rewardedAvailable = rewardedAvailable,
+        onWatchRewarded = { context.findActivity()?.let(viewModel::onWatchRewardedHint) },
         onNext = {
             scope.launch {
                 context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
@@ -174,6 +177,8 @@ fun GameContent(
     onHint: () -> Unit = {},
     onHintsOutDismiss: () -> Unit = {},
     onReplay: () -> Unit = {},
+    rewardedAvailable: Boolean = false,
+    onWatchRewarded: () -> Unit = {},
 ) {
     var confirmRestart by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -240,7 +245,13 @@ fun GameContent(
             }
         }
     }
-    if (state?.hintsOutOpen == true) HintsOutSheet(onDismiss = onHintsOutDismiss)
+    if (state?.hintsOutOpen == true) {
+        HintsOutSheet(
+            onDismiss = onHintsOutDismiss,
+            rewardedAvailable = rewardedAvailable,
+            onWatchRewarded = onWatchRewarded,
+        )
+    }
     if (confirmRestart) {
         AlertDialog(
             onDismissRequest = { confirmRestart = false },

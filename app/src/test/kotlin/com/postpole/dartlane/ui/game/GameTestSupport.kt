@@ -101,8 +101,11 @@ class FakeReview(private val answer: Boolean = false) : ReviewPrompter {
 class CountingHooks : LevelFlowHooks {
     val cleared = CopyOnWriteArrayList<Int>()
 
-    override suspend fun onLevelCleared(level: Int) {
+    val firstClears = CopyOnWriteArrayList<Boolean>()
+
+    override suspend fun onLevelCleared(level: Int, firstClear: Boolean) {
         cleared.add(level)
+        firstClears.add(firstClear)
     }
 
     override suspend fun beforeLeavingCleared(activity: Activity, level: Int) = Unit
@@ -120,6 +123,13 @@ class FakeHintBudget(initial: Int = 3, private val consumeDelayMs: Long = 0) : H
         left.value -= 1
         consumed.incrementAndGet()
         return true
+    }
+
+    val granted = AtomicInteger(0)
+
+    override suspend fun grantOne() {
+        left.value += 1
+        granted.incrementAndGet()
     }
 }
 
@@ -145,6 +155,7 @@ fun newGameViewModel(
     hintBudget: HintBudget = FakeHintBudget(),
     settings: GameSettings = FakeGameSettings(),
     source: LevelSource = FixedBoardSource(),
+    rewarded: com.postpole.dartlane.ads.RewardedHints = com.postpole.dartlane.ads.NoRewardedHints,
 ) = GameViewModel(
     SavedStateHandle(mapOf("level" to level)),
     LevelRepository(source, Dispatchers.Unconfined),
@@ -154,6 +165,7 @@ fun newGameViewModel(
     review,
     hintBudget,
     settings,
+    rewarded,
 )
 
 /** CHAIN: tapping 1 bumps against 2; then 3, 2, 1, 4 clear the board. */

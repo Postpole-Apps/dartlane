@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.postpole.dartlane.billing.ProCatalog
 import com.postpole.dartlane.ui.game.GameScreen
 import com.postpole.dartlane.ui.levels.LevelsScreen
 import com.postpole.dartlane.ui.pro.ProScreen
@@ -31,6 +32,7 @@ fun AppNavHost(
     settingsScreen: @Composable (onBack: () -> Unit, onOpenPro: () -> Unit) -> Unit = { onBack, onOpenPro ->
         SettingsScreen(onBack = onBack, onOpenPro = onOpenPro)
     },
+    proEnabled: Boolean = ProCatalog.ENABLED,
 ) {
     val navController = rememberNavController()
     DisposableEffect(navController) {
@@ -64,11 +66,14 @@ fun AppNavHost(
         composable(Routes.SETTINGS) {
             settingsScreen(
                 { navController.popBackStack() },
-                { navController.navigate(Routes.PRO) },
+                // Only Pro entry point; a no-op while the Pro offer is switched off.
+                { if (proEnabled) navController.navigate(Routes.PRO) },
             )
         }
-        composable(Routes.PRO) {
-            ProScreen(onBack = { navController.popBackStack() })
+        if (proEnabled) {
+            composable(Routes.PRO) {
+                ProScreen(onBack = { navController.popBackStack() })
+            }
         }
     }
 }

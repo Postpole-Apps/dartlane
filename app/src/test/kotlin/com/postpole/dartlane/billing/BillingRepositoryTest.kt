@@ -21,7 +21,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-private class FakeGateway : BillingGateway {
+class FakeGateway : BillingGateway {
     val updatesFlow = MutableSharedFlow<PurchaseUpdate>(extraBufferCapacity = 16)
     override val updates: Flow<PurchaseUpdate> = updatesFlow
     val disconnectsFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -30,10 +30,15 @@ private class FakeGateway : BillingGateway {
     var connectFailures = 0
     var connectCalls = 0
     var queryPurchasesCalls = 0
+
+    /** Default answer for any product without an entry in [products]. */
     var product: ProductResult = ProductResult.Loaded("$4.99")
+    val products = mutableMapOf<String, ProductResult>()
+    val queriedProducts = mutableListOf<String>()
     var owned: List<OwnedPurchase>? = emptyList()
     var acknowledgeFailures = 0
     val acknowledged = mutableListOf<String>()
+    val launched = mutableListOf<String>()
 
     override suspend fun connect(): Boolean {
         connectCalls++
@@ -44,12 +49,21 @@ private class FakeGateway : BillingGateway {
         return true
     }
 
-    override suspend fun queryProduct() = product
+    override suspend fun queryProduct(productId: String): ProductResult {
+        queriedProducts += productId
+        return products[productId] ?: product
+    }
+
     override suspend fun queryPurchases(): List<OwnedPurchase>? {
         queryPurchasesCalls++
         return owned
     }
-    override fun launchPurchase(activity: Activity) = launchResult
+
+    override fun launchPurchase(activity: Activity, productId: String): Boolean {
+        launched += productId
+        return launchResult
+    }
+
     var launchResult = true
     override suspend fun acknowledge(token: String): Boolean {
         acknowledged += token
@@ -79,16 +93,19 @@ class BillingRepositoryTest {
         )
     }
 
-    private val purchased = OwnedPurchase("tok", PurchaseStatus.PURCHASED, acknowledged = false)
+    private val purchased = OwnedPurchase("tok", PurchaseStatus.PURCHASED, acknowledged = false, productIds = listOf(ProductIds.PRO))
+    private fun pending(vararg ids: String) = OwnedPurchase("tok", PurchaseStatus.PENDING, false, ids.toList())
+
+    private fun BillingRepository.isPro() = entitlements.value.isPro
 
     @Test fun purchased_grantsProAndAcknowledges() = runTest {
         val repo = repo()
         gateway.owned = listOf(purchased)
         repo.start()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
         assertEquals(listOf("tok"), gateway.acknowledged)
-        assertEquals("$4.99", repo.price.value)
+        assertEquals("$4.99", repo.price(ProductIds.PRO).first())
     }
 
     @Test fun alreadyAcknowledged_isNotAcknowledgedAgain() = runTest {
@@ -96,7 +113,7 @@ class BillingRepositoryTest {
         gateway.owned = listOf(purchased.copy(acknowledged = true))
         repo.start()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
         assertTrue(gateway.acknowledged.isEmpty())
     }
 
@@ -104,37 +121,35 @@ class BillingRepositoryTest {
         val repo = repo()
         repo.start()
         advanceUntilIdle()
-        gateway.updatesFlow.emit(
-            PurchaseUpdate.Purchases(listOf(OwnedPurchase("tok", PurchaseStatus.PENDING, false))),
-        )
+        gateway.updatesFlow.emit(PurchaseUpdate.Purchases(listOf(pending(ProductIds.PRO))))
         advanceUntilIdle()
-        assertFalse(repo.isPro.value)
-        assertTrue(repo.pending.value)
+        assertFalse(repo.isPro())
+        assertTrue(repo.pending(ProductIds.PRO).first())
         assertTrue(gateway.acknowledged.isEmpty())
     }
 
     @Test fun pending_thenPurchased_grantsPro() = runTest {
         val repo = repo()
-        gateway.owned = listOf(OwnedPurchase("tok", PurchaseStatus.PENDING, false))
+        gateway.owned = listOf(pending(ProductIds.PRO))
         repo.start()
         advanceUntilIdle()
-        assertFalse(repo.isPro.value)
+        assertFalse(repo.isPro())
         gateway.owned = listOf(purchased)
         repo.restore()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
-        assertFalse(repo.pending.value)
+        assertTrue(repo.isPro())
+        assertFalse(repo.pending(ProductIds.PRO).first())
     }
 
     @Test fun itemAlreadyOwned_restoresFromPlay() = runTest {
         val repo = repo()
         repo.start()
         advanceUntilIdle()
-        assertFalse(repo.isPro.value)
+        assertFalse(repo.isPro())
         gateway.owned = listOf(purchased.copy(acknowledged = true))
         gateway.updatesFlow.emit(PurchaseUpdate.AlreadyOwned)
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
     }
 
     @Test fun refund_revokesCachedPro() = runTest {
@@ -142,11 +157,11 @@ class BillingRepositoryTest {
         gateway.owned = listOf(purchased)
         repo.start()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
         gateway.owned = emptyList() // refunded / revoked
         repo.restore()
         advanceUntilIdle()
-        assertFalse(repo.isPro.value)
+        assertFalse(repo.isPro())
     }
 
     @Test fun failedQuery_keepsCachedPro() = runTest {
@@ -157,7 +172,7 @@ class BillingRepositoryTest {
         gateway.owned = null // Play query failed: must not revoke
         repo.restore()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
     }
 
     @Test fun connect_retriesWithBackoff() = runTest {
@@ -167,7 +182,7 @@ class BillingRepositoryTest {
         repo.start()
         advanceUntilIdle()
         assertEquals(3, gateway.connectCalls)
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
     }
 
     @Test fun acknowledgeFailure_isRetried() = runTest {
@@ -176,7 +191,7 @@ class BillingRepositoryTest {
         gateway.acknowledgeFailures = 2
         repo.start()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
         assertEquals(listOf("tok", "tok", "tok"), gateway.acknowledged)
     }
 
@@ -186,7 +201,7 @@ class BillingRepositoryTest {
         gateway.acknowledgeFailures = 10
         repo.start()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
         assertEquals(3, gateway.acknowledged.size)
     }
 
@@ -199,7 +214,7 @@ class BillingRepositoryTest {
         gateway.disconnectsFlow.emit(Unit)
         advanceUntilIdle()
         assertEquals(before + 1, gateway.queryPurchasesCalls)
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
     }
 
     @Test fun foreground_refreshesPurchases() = runTest {
@@ -209,16 +224,16 @@ class BillingRepositoryTest {
         gateway.owned = listOf(purchased.copy(acknowledged = true))
         repo.onForeground()
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
+        assertTrue(repo.isPro())
     }
 
     @Test fun unspecifiedState_doesNotGrantPro() = runTest {
         val repo = repo()
-        gateway.owned = listOf(OwnedPurchase("tok", PurchaseStatus.UNSPECIFIED, false))
+        gateway.owned = listOf(OwnedPurchase("tok", PurchaseStatus.UNSPECIFIED, false, listOf(ProductIds.PRO)))
         repo.start()
         advanceUntilIdle()
-        assertFalse(repo.isPro.value)
-        assertFalse(repo.pending.value)
+        assertFalse(repo.isPro())
+        assertFalse(repo.pending(ProductIds.PRO).first())
         assertTrue(gateway.acknowledged.isEmpty())
     }
 
@@ -228,9 +243,9 @@ class BillingRepositoryTest {
         advanceUntilIdle()
         gateway.updatesFlow.emit(PurchaseUpdate.Canceled)
         advanceUntilIdle()
-        assertFalse(repo.isPro.value)
-        assertFalse(repo.pending.value)
-        assertEquals("$4.99", repo.price.value)
+        assertFalse(repo.isPro())
+        assertFalse(repo.pending(ProductIds.PRO).first())
+        assertEquals("$4.99", repo.price(ProductIds.PRO).first())
     }
 
     @Test fun error_leavesStateUnchangedAndEmitsMessage() = runTest {
@@ -240,8 +255,8 @@ class BillingRepositoryTest {
         advanceUntilIdle()
         gateway.updatesFlow.emit(PurchaseUpdate.Error(6))
         advanceUntilIdle()
-        assertTrue(repo.isPro.value)
-        assertFalse(repo.pending.value)
+        assertTrue(repo.isPro())
+        assertFalse(repo.pending(ProductIds.PRO).first())
         assertEquals(BillingMessage.PURCHASE_ERROR, repo.messages.first())
     }
 
@@ -250,9 +265,9 @@ class BillingRepositoryTest {
         gateway.product = ProductResult.Unavailable
         repo.start()
         advanceUntilIdle()
-        assertTrue(repo.productUnavailable.value)
-        assertEquals(null, repo.price.value)
-        assertFalse(repo.isPro.value)
+        assertTrue(repo.unavailable(ProductIds.PRO).first())
+        assertEquals(null, repo.price(ProductIds.PRO).first())
+        assertFalse(repo.isPro())
     }
 
     @Test fun failedProductQuery_isNotUnavailable() = runTest {
@@ -260,15 +275,16 @@ class BillingRepositoryTest {
         gateway.product = ProductResult.Failed
         repo.start()
         advanceUntilIdle()
-        assertFalse(repo.productUnavailable.value)
-        assertEquals(null, repo.price.value)
+        assertFalse(repo.unavailable(ProductIds.PRO).first())
+        assertEquals(null, repo.price(ProductIds.PRO).first())
     }
 
     private class RecordingAnalytics : com.postpole.dartlane.analytics.Analytics {
         val events = mutableListOf<Pair<String, Map<String, Any>>>()
+        val properties = mutableListOf<Pair<String, String?>>()
         val nonFatals = mutableListOf<Throwable>()
         override fun logEvent(name: String, params: Map<String, Any>) { events += name to params }
-        override fun setUserProperty(name: String, value: String?) = Unit
+        override fun setUserProperty(name: String, value: String?) { properties += name to value }
         override fun logScreenView(screenName: String) = Unit
         override fun recordNonFatal(throwable: Throwable) { nonFatals += throwable }
     }
@@ -284,7 +300,7 @@ class BillingRepositoryTest {
         )
     }
 
-    @Test fun purchaseFlow_logsPurchaseWithValueAndCurrency() = runTest {
+    @Test fun purchaseFlow_logsPurchaseWithValueCurrencyAndProduct() = runTest {
         val analytics = RecordingAnalytics()
         val repo = repoWith(analytics)
         gateway.product = ProductResult.Loaded("₹499", priceMicros = 499_000_000, currencyCode = "INR")
@@ -295,6 +311,7 @@ class BillingRepositoryTest {
         val purchase = analytics.events.single { it.first == "purchase" }.second
         assertEquals(499.0, purchase["value"])
         assertEquals("INR", purchase["currency"])
+        assertEquals("pro", purchase["product"])
     }
 
     @Test fun refreshFindingPurchase_logsRestoredNotPurchase() = runTest {
@@ -304,6 +321,7 @@ class BillingRepositoryTest {
         repo.start()
         advanceUntilIdle()
         assertEquals(listOf("purchase_restored"), analytics.events.map { it.first })
+        assertEquals("pro", analytics.events.single().second["product"])
     }
 
     @Test fun purchaseError_isRecordedAsNonFatal() = runTest {
@@ -322,6 +340,42 @@ class BillingRepositoryTest {
         repo.start()
         advanceUntilIdle()
         assertEquals(3, gateway.connectCalls)
-        assertFalse(repo.isPro.value)
+        assertFalse(repo.isPro())
+    }
+
+    // ---- two products ----
+
+    @Test fun restore_queriesBothProducts() = runTest {
+        val repo = repo()
+        repo.start()
+        advanceUntilIdle()
+        gateway.queriedProducts.clear()
+        val queriesBefore = gateway.queryPurchasesCalls
+        assertTrue(repo.restore())
+        assertEquals(ProductIds.ALL, gateway.queriedProducts)
+        assertEquals(queriesBefore + 1, gateway.queryPurchasesCalls)
+    }
+
+    @Test fun price_comesOnlyFromTheFakeFormattedPrice() = runTest {
+        val repo = repo()
+        gateway.products[ProductIds.PRO] = ProductResult.Loaded("PRO-FORMATTED", priceMicros = 1, currencyCode = "USD")
+        gateway.products[ProductIds.REMOVE_ADS] = ProductResult.Loaded("ADS-FORMATTED", priceMicros = 2_000_000, currencyCode = "EUR")
+        repo.start()
+        advanceUntilIdle()
+        assertEquals("PRO-FORMATTED", repo.price(ProductIds.PRO).first())
+        assertEquals("ADS-FORMATTED", repo.price(ProductIds.REMOVE_ADS).first())
+    }
+
+    @Test fun removeAds_isOwnedWithoutPro_andLogsItsProduct() = runTest {
+        val analytics = RecordingAnalytics()
+        val repo = repoWith(analytics)
+        repo.start()
+        advanceUntilIdle()
+        val tok = OwnedPurchase("ra", PurchaseStatus.PURCHASED, acknowledged = false, productIds = listOf(ProductIds.REMOVE_ADS))
+        gateway.updatesFlow.emit(PurchaseUpdate.Purchases(listOf(tok)))
+        advanceUntilIdle()
+        assertEquals(Entitlements(ownsPro = false, ownsRemoveAds = true), repo.entitlements.value)
+        assertEquals("remove_ads", analytics.events.single { it.first == "purchase" }.second["product"])
+        assertEquals("remove_ads", analytics.properties.last { it.first == "entitlement" }.second)
     }
 }
