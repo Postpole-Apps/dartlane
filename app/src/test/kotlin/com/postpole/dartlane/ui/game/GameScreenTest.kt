@@ -142,6 +142,8 @@ class GameScreenTest {
         rule.onNodeWithText(str(R.string.cleared_title_format, 3)).assertExists()
         rule.onNodeWithText("5 taps · 1 bump").assertExists()
         rule.onNodeWithText(str(R.string.cleared_clean)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.cleared_replay_hint)).assertExists()
+        rule.onNodeWithText(str(R.string.cleared_replay)).assertExists()
         rule.onNodeWithText(str(R.string.back_to_levels)).assertExists()
     }
 
@@ -150,6 +152,7 @@ class GameScreenTest {
         rule.onNodeWithText(str(R.string.next_level)).assertDoesNotExist()
         rule.onNodeWithText(str(R.string.back_to_levels)).assertExists()
         rule.onNodeWithText(str(R.string.cleared_clean)).assertExists()
+        rule.onNodeWithText(str(R.string.cleared_replay_hint)).assertDoesNotExist()
     }
 
     @Test fun restartWithThreeTapsOrFewer_skipsTheDialog() {

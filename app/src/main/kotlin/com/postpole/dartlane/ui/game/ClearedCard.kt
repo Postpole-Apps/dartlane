@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ fun ClearedCard(
     hasNext: Boolean,
     onNext: () -> Unit,
     onLevels: () -> Unit,
+    onReplay: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -71,6 +73,19 @@ fun ClearedCard(
                     color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            } else {
+                Text(
+                    stringResource(R.string.cleared_replay_hint),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                OutlinedButton(
+                    onClick = onReplay,
+                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = Sizes.buttonHeight),
+                ) {
+                    Text(stringResource(R.string.cleared_replay))
+                }
             }
             if (hasNext) {
                 Button(
