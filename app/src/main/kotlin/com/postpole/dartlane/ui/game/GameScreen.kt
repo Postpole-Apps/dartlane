@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -101,6 +102,7 @@ fun GameScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hooks = viewModel.hooks
@@ -134,6 +136,7 @@ fun GameScreen(
         onUndo = viewModel::onUndo,
         onRestart = viewModel::onRestart,
         hapticsEnabled = hapticsEnabled,
+        loadFailed = loadFailed,
         onHint = viewModel::onHint,
         onHintsOutDismiss = viewModel::onHintsOutDismissed,
         onNext = {
@@ -166,6 +169,7 @@ fun GameContent(
     onNext: () -> Unit,
     onLevels: () -> Unit,
     hapticsEnabled: Boolean = true,
+    loadFailed: Boolean = false,
     onHint: () -> Unit = {},
     onHintsOutDismiss: () -> Unit = {},
 ) {
@@ -214,6 +218,22 @@ fun GameContent(
                 StatusRow(state)
                 if (state.showTip) IntroTip(state.level)
                 BoardArea(state, effects, reducedMotion, hapticsEnabled, onTap, Modifier.weight(1f))
+            } else if (loadFailed) {
+                Column(
+                    Modifier.fillMaxSize().padding(Sizes.screenMargin),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(R.string.game_load_error),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    FilledTonalButton(onClick = onBack, modifier = Modifier.heightIn(min = Sizes.touchTargetMin)) {
+                        Text(stringResource(R.string.game_load_error_back))
+                    }
+                }
             }
         }
     }

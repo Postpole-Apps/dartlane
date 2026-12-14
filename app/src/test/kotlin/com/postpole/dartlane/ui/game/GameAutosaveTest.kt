@@ -79,6 +79,69 @@ class GameAutosaveTest {
         assertEquals(1, after.bumps)
     }
 
+    @Test fun failedLoad_fallsBackToAFreshBoard_andRecordsNonFatal() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val vm = newGameViewModel(level = 4, progress = ThrowingProgress(failLoad = true), analytics = analytics)
+        advanceUntilIdle()
+        val state = vm.state.value!!
+        assertEquals(setOf(1, 2, 3, 4), state.remaining)
+        assertEquals(1, analytics.nonFatals.size)
+        assertTrue(!vm.loadFailed.value)
+        vm.onTap(3)
+        assertEquals(setOf(1, 2, 4), vm.state.value!!.remaining)
+    }
+
+    @Test fun failingBoard_showsTheErrorState_notASpinner() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val vm = newGameViewModel(level = 4, analytics = analytics, source = ThrowingLevelSource())
+        advanceUntilIdle()
+        assertTrue(vm.loadFailed.value)
+        assertEquals(null, vm.state.value)
+        assertEquals(1, analytics.nonFatals.size)
+        vm.onTap(3)
+        vm.onStop()
+        advanceUntilIdle()
+    }
+
+    @Test fun failedSave_recordsNonFatal_andTheNextSaveRetries() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val progress = ThrowingProgress(failSave = true)
+        val vm = newGameViewModel(level = 4, progress = progress, analytics = analytics)
+        advanceUntilIdle()
+        vm.onTap(3)
+        advanceUntilIdle()
+        assertEquals(1, analytics.nonFatals.size)
+        assertTrue(progress.inner.saves.isEmpty())
+        progress.failSave = false
+        vm.onStop()
+        advanceUntilIdle()
+        assertEquals(1, progress.inner.saves.size)
+        assertEquals(1, analytics.nonFatals.size)
+    }
+
+    @Test fun failedSaveOnStop_doesNotCrash() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val vm = newGameViewModel(level = 4, progress = ThrowingProgress(failSave = true), analytics = analytics)
+        advanceUntilIdle()
+        vm.onTap(3)
+        vm.onStop()
+        advanceUntilIdle()
+        assertTrue(analytics.nonFatals.isNotEmpty())
+    }
+
+    @Test fun cancellationDuringLoad_isNotSwallowed() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val vm = newGameViewModel(
+            level = 4,
+            progress = ThrowingProgress(failLoad = true, error = kotlinx.coroutines.CancellationException("cancelled")),
+            analytics = analytics,
+        )
+        advanceUntilIdle()
+        assertTrue(analytics.nonFatals.isEmpty())
+        assertEquals(null, vm.state.value)
+        assertTrue(!vm.loadFailed.value)
+    }
+
     @Test fun nothingIsSavedOnceTheLevelIsCleared() = runTest(dispatcher) {
         val progress = FakeProgress()
         val vm = newGameViewModel(level = 4, progress = progress)

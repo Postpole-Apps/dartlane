@@ -94,6 +94,11 @@ class GameViewModel @Inject constructor(
     /** Null until the board has loaded. */
     val state: StateFlow<GameUiState?> = _state.asStateFlow()
 
+    private val _loadFailed = MutableStateFlow(false)
+
+    /** True when the board could not be built; the screen shows an error with a way back. */
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
     private val _effects = MutableSharedFlow<GameEffect>(extraBufferCapacity = 64)
     val effects: SharedFlow<GameEffect> = _effects.asSharedFlow()
 
@@ -131,17 +136,39 @@ class GameViewModel @Inject constructor(
     }
 
     private suspend fun load() {
-        val loaded = progress.loadSavedGame(level)
+        val loaded = try {
+            progress.loadSavedGame(level)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            analytics.recordNonFatal(e)
+            null
+        }
         if (loaded != null) {
             game = loaded.state.copy(hints = loaded.hints)
         } else {
-            game = GameState.start(levels.board(level))
+            game = try {
+                GameState.start(levels.board(level))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                analytics.recordNonFatal(e)
+                _loadFailed.value = true
+                return
+            }
         }
         analytics.logEvent(
             AnalyticsEvents.LEVEL_START,
             mapOf(AnalyticsParams.LEVEL_BAND to band, AnalyticsParams.RESUMED to yesNo(loaded != null)),
         )
-        showTip = level in 1..2 && !settings.tipSeen(level).first()
+        showTip = try {
+            level in 1..2 && !settings.tipSeen(level).first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            analytics.recordNonFatal(e)
+            false
+        }
         publish()
     }
 
@@ -279,7 +306,15 @@ class GameViewModel @Inject constructor(
         // A finished level has its save cleared by recordClear; saving now would bring it back.
         if (!dirty || current.isComplete) return
         dirty = false
-        withContext(NonCancellable) { progress.saveGame(level, current, current.hints) }
+        try {
+            withContext(NonCancellable) { progress.saveGame(level, current, current.hints) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Keep the change so the next save retries it.
+            dirty = true
+            analytics.recordNonFatal(e)
+        }
     }
 
     private fun finish(travel: Int) {

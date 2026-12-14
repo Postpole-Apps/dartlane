@@ -75,6 +75,30 @@ class GameScreenTest {
         }
     }
 
+    @Test fun loadFailure_showsErrorWithAWayBack() {
+        var backs = 0
+        rule.setContent {
+            DartlaneTheme(darkTheme = false) {
+                GameContent(
+                    level = 3,
+                    state = null,
+                    effects = emptyFlow(),
+                    reducedMotion = true,
+                    onBack = { backs++ },
+                    onTap = {},
+                    onUndo = {},
+                    onRestart = {},
+                    onNext = {},
+                    onLevels = {},
+                    loadFailed = true,
+                )
+            }
+        }
+        rule.onNodeWithText(str(R.string.game_load_error)).assertExists()
+        rule.onNodeWithText(str(R.string.game_load_error_back)).performClick()
+        assertEquals(1, backs)
+    }
+
     @Test fun undoAndRestart_areAtLeast48dp() {
         show(state(taps = 2))
         rule.onNodeWithText(str(R.string.undo)).assertHeightIsAtLeast(48.dp).assertIsEnabled()
