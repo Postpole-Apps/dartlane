@@ -57,6 +57,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setHapticsEnabled(enabled) }
     }
 
+    val soundEnabled: StateFlow<Boolean> = settings.soundEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch { settings.setSoundEnabled(enabled) }
+    }
+
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events: Flow<SettingsEvent> = _events.receiveAsFlow()
 

@@ -28,6 +28,7 @@ fun defaultCurrencyFor(locale: Locale): String =
 /** The settings the game screen reads: haptics, and the one-time tips of levels 1 and 2. */
 interface GameSettings {
     val hapticsEnabled: Flow<Boolean>
+    val soundEnabled: Flow<Boolean>
 
     /** True once the tip for [level] was seen; always true for levels without a tip. */
     fun tipSeen(level: Int): Flow<Boolean>
@@ -54,6 +55,9 @@ class SettingsRepository @Inject constructor(
     /** Vibration on tap; on until the player turns it off. */
     override val hapticsEnabled: Flow<Boolean> = dataStore.data.map { it[HAPTICS_ENABLED] ?: true }
 
+    /** Game sound effects; on until the player turns them off. */
+    override val soundEnabled: Flow<Boolean> = dataStore.data.map { it[SOUND_ENABLED] ?: true }
+
     override fun tipSeen(level: Int): Flow<Boolean> {
         val key = tipKey(level) ?: return flowOf(true)
         return dataStore.data.map { it[key] ?: false }
@@ -66,6 +70,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         dataStore.edit { it[HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        dataStore.edit { it[SOUND_ENABLED] = enabled }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -88,6 +96,7 @@ class SettingsRepository @Inject constructor(
 
     private companion object {
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val TIP1_SEEN = booleanPreferencesKey("tip1_seen")
         val TIP2_SEEN = booleanPreferencesKey("tip2_seen")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")

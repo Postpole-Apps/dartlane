@@ -109,8 +109,22 @@ fun GameScreen(
 
     val reduced = remember(context) { isReducedMotion(context) }
     SideEffect { viewModel.reducedMotion = reduced }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
-    DisposableEffect(viewModel) { onDispose { viewModel.onStop() } }
+    val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+    val sounds = remember(context) {
+        SoundSession(create = { AndroidSoundPlayer(context.applicationContext) }, ringerSilent = { isRingerSilent(context) })
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { sounds.start() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        sounds.stop()
+        viewModel.onStop()
+    }
+    DisposableEffect(viewModel, sounds) {
+        sounds.start()
+        onDispose {
+            sounds.stop()
+            viewModel.onStop()
+        }
+    }
 
     val leave: () -> Unit = {
         viewModel.onStop()
@@ -136,6 +150,8 @@ fun GameScreen(
         onUndo = viewModel::onUndo,
         onRestart = viewModel::onRestart,
         hapticsEnabled = hapticsEnabled,
+        soundEnabled = soundEnabled,
+        sounds = sounds,
         loadFailed = loadFailed,
         onHint = viewModel::onHint,
         onHintsOutDismiss = viewModel::onHintsOutDismissed,
@@ -170,6 +186,8 @@ fun GameContent(
     onNext: () -> Unit,
     onLevels: () -> Unit,
     hapticsEnabled: Boolean = true,
+    soundEnabled: Boolean = true,
+    sounds: SoundSession? = null,
     loadFailed: Boolean = false,
     onHint: () -> Unit = {},
     onHintsOutDismiss: () -> Unit = {},
@@ -220,7 +238,7 @@ fun GameContent(
             if (state != null) {
                 StatusRow(state)
                 if (state.showTip) IntroTip(state.level)
-                BoardArea(state, effects, reducedMotion, hapticsEnabled, onTap, Modifier.weight(1f))
+                BoardArea(state, effects, reducedMotion, hapticsEnabled, soundEnabled, sounds, onTap, Modifier.weight(1f))
             } else if (loadFailed) {
                 Column(
                     Modifier.fillMaxSize().padding(Sizes.screenMargin),
@@ -314,6 +332,8 @@ private fun BoardArea(
     effects: Flow<GameEffect>,
     reducedMotion: Boolean,
     hapticsEnabled: Boolean,
+    soundEnabled: Boolean,
+    sounds: SoundSession?,
     onTap: (Int) -> Unit,
     modifier: Modifier,
 ) {
@@ -328,7 +348,7 @@ private fun BoardArea(
         val gridH = with(density) { (cellPx * board.height).toDp() }
         val scrollModifier = if (size.needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier
         Box(Modifier.fillMaxSize().then(scrollModifier), contentAlignment = Alignment.Center) {
-            Board(state, cellPx, gridW, gridH, effects, reducedMotion, hapticsEnabled, onTap)
+            Board(state, cellPx, gridW, gridH, effects, reducedMotion, hapticsEnabled, soundEnabled, sounds, onTap)
         }
     }
 }
@@ -342,6 +362,8 @@ private fun Board(
     effects: Flow<GameEffect>,
     reducedMotion: Boolean,
     hapticsEnabled: Boolean,
+    soundEnabled: Boolean,
+    sounds: SoundSession?,
     onTap: (Int) -> Unit,
 ) {
     val board = state.board
@@ -354,6 +376,7 @@ private fun Board(
     val currentRemaining by rememberUpdatedState(state.remaining)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
+    val currentSound by rememberUpdatedState(soundEnabled)
     val seam = remember(view) {
         object : HapticSeam {
             override fun exit() = view.performExitHaptic()
@@ -372,6 +395,7 @@ private fun Board(
                 is GameEffect.Restore -> animator.restore(effect.dartId)
             }
             performHaptic(effect, currentHaptics, seam)
+            sounds?.onEffect(effect, currentSound)
         }
     }
 

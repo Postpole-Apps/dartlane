@@ -121,6 +121,7 @@
     <string name="how_2">If another dart is in the way, it bumps and comes back. Nothing is lost.</string>
     <string name="how_3">Clear every dart to finish the level. Undo and Restart are always free.</string>
     <string name="settings_haptics">Vibration on tap</string>
+    <string name="settings_sound">Sound</string>
     <string name="update_ready_title">Update ready</string>
     <string name="update_ready_message">A new version has been downloaded. Restart to finish installing it.</string>
     <string name="update_restart">Restart</string>
