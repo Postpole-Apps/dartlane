@@ -139,7 +139,12 @@ class BillingRepository(
         if (started) scope.launch { refresh() }
     }
 
-    fun launchPurchase(activity: Activity, productId: String): Boolean {
+    /** The trigger (where the Pro screen was opened from) of each purchase flow started, by product id. */
+    private val purchaseTriggers = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** [trigger] is an enum-like constant (such as `expert_locked`); it is logged on `purchase_started` and `purchase`. */
+    fun launchPurchase(activity: Activity, productId: String, trigger: String? = null): Boolean {
+        if (trigger != null) purchaseTriggers[productId] = trigger else purchaseTriggers.remove(productId)
         val launched = gateway.launchPurchase(activity, productId)
         if (launched) {
             analytics.logEvent(AnalyticsEvents.PURCHASE_STARTED, productParams(productId))
@@ -208,10 +213,13 @@ class BillingRepository(
         }
     }
 
-    private fun productParams(productId: String): Map<String, Any> = mapOf(
-        AnalyticsParams.PRODUCT to
+    private fun productParams(productId: String): Map<String, Any> = buildMap {
+        put(
+            AnalyticsParams.PRODUCT,
             if (productId == ProductIds.PRO) AnalyticsParams.PRODUCT_PRO else AnalyticsParams.PRODUCT_REMOVE_ADS,
-    )
+        )
+        purchaseTriggers[productId]?.let { put(AnalyticsParams.TRIGGER, it) }
+    }
 
     /** Play refunds unacknowledged purchases after 3 days, so retry now; the next refresh retries again. */
     private suspend fun acknowledgeWithRetry(token: String) {

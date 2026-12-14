@@ -48,15 +48,18 @@ import com.postpole.dartlane.BuildConfig
 import com.postpole.dartlane.R
 import com.postpole.dartlane.billing.BillingMessage
 import com.postpole.dartlane.data.ThemeMode
+import com.postpole.dartlane.ui.pro.ProTrigger
 import com.postpole.dartlane.ui.pro.findActivity
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    onOpenPro: () -> Unit,
+    onOpenPro: (String) -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val boardTheme by viewModel.boardTheme.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) { viewModel.proRequests.collect(onOpenPro) }
     val isPro by viewModel.isPro.collectAsStateWithLifecycle()
     val entitlements by viewModel.entitlements.collectAsStateWithLifecycle()
     val removeAdsPrice by viewModel.removeAdsPrice.collectAsStateWithLifecycle()
@@ -122,6 +125,7 @@ fun SettingsScreen(
                 },
             )
             SoundSettingRow(checked = soundEnabled, onCheckedChange = viewModel::setSoundEnabled)
+            BoardThemePicker(selected = boardTheme, isPro = isPro, onSelect = viewModel::selectBoardTheme)
             HorizontalDivider()
 
             SectionHeader(R.string.settings_section_appearance)
@@ -176,7 +180,7 @@ fun SettingsScreen(
                 removeAdsUnavailable = removeAdsUnavailable,
                 onBuyRemoveAds = { context.findActivity()?.let(viewModel::buyRemoveAds) },
                 onRemoveAdsShown = viewModel::onRemoveAdsShown,
-                onOpenPro = onOpenPro,
+                onOpenPro = { onOpenPro(ProTrigger.SETTINGS) },
                 onRestore = viewModel::restore,
             )
 

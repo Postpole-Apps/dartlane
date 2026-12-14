@@ -14,6 +14,8 @@ import com.postpole.dartlane.billing.BillingGateway
 import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.billing.PlayBillingGateway
 import com.postpole.dartlane.data.AppDatabase
+import com.postpole.dartlane.data.ExpertResultDao
+import com.postpole.dartlane.data.MIGRATION_1_2
 import com.postpole.dartlane.data.GeneratedLevelSource
 import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LevelResultDao
@@ -61,7 +63,9 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "app.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides
     @Singleton
@@ -80,6 +84,9 @@ object AppModule {
 
     @Provides
     fun provideLevelResultDao(db: AppDatabase): LevelResultDao = db.levelResultDao()
+
+    @Provides
+    fun provideExpertResultDao(db: AppDatabase): ExpertResultDao = db.expertResultDao()
 
     @Provides
     @Singleton

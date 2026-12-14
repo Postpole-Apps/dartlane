@@ -12,6 +12,7 @@ import com.postpole.dartlane.data.LevelSource
 import com.postpole.dartlane.data.LoadedGame
 import com.postpole.dartlane.engine.Board
 import com.postpole.dartlane.engine.GameState
+import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.review.ReviewPrompter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -46,47 +47,50 @@ class ThrowingProgress(
 ) : GameProgress {
     val inner = FakeProgress()
 
-    override suspend fun loadSavedGame(level: Int): LoadedGame? {
+    override suspend fun loadSavedGame(level: Int, track: Track): LoadedGame? {
         if (failLoad) throw error
-        return inner.loadSavedGame(level)
+        return inner.loadSavedGame(level, track)
     }
 
-    override suspend fun saveGame(level: Int, state: GameState, hints: Int) {
+    override suspend fun saveGame(level: Int, state: GameState, hints: Int, track: Track) {
         if (failSave) throw error
-        inner.saveGame(level, state, hints)
+        inner.saveGame(level, state, hints, track)
     }
 
-    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int) =
-        inner.recordClear(level, taps, bumps, hints)
+    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int, track: Track) =
+        inner.recordClear(level, taps, bumps, hints, track)
 
-    override suspend fun isCleared(level: Int): Boolean = inner.isCleared(level)
+    override suspend fun isCleared(level: Int, track: Track): Boolean = inner.isCleared(level, track)
 }
 
 class ThrowingLevelSource(private val error: Throwable = IllegalStateException("bad board")) : LevelSource {
-    override fun load(n: Int): Board = throw error
+    override fun load(n: Int, track: Track): Board = throw error
 }
 
-data class Clear(val level: Int, val taps: Int, val bumps: Int, val hints: Int)
+data class Clear(val level: Int, val taps: Int, val bumps: Int, val hints: Int, val track: Track = Track.MAIN)
 
-class FakeProgress(private val alreadyCleared: Set<Int> = emptySet()) : GameProgress {
+class FakeProgress(
+    private val alreadyCleared: Set<Int> = emptySet(),
+    private val alreadyClearedExpert: Set<Int> = emptySet(),
+) : GameProgress {
     val clears = CopyOnWriteArrayList<Clear>()
     val saves = CopyOnWriteArrayList<Pair<Int, GameState>>()
-    private var stored: LoadedGame? = null
-    private var storedLevel: Int? = null
+    private val stored = java.util.concurrent.ConcurrentHashMap<Track, Pair<Int, LoadedGame>>()
 
-    override suspend fun loadSavedGame(level: Int): LoadedGame? = stored.takeIf { storedLevel == level }
+    override suspend fun loadSavedGame(level: Int, track: Track): LoadedGame? =
+        stored[track]?.takeIf { it.first == level }?.second
 
-    override suspend fun saveGame(level: Int, state: GameState, hints: Int) {
+    override suspend fun saveGame(level: Int, state: GameState, hints: Int, track: Track) {
         saves.add(level to state)
-        stored = LoadedGame(state, hints)
-        storedLevel = level
+        stored[track] = level to LoadedGame(state, hints)
     }
 
-    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int) {
-        clears.add(Clear(level, taps, bumps, hints))
+    override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int, track: Track) {
+        clears.add(Clear(level, taps, bumps, hints, track))
     }
 
-    override suspend fun isCleared(level: Int): Boolean = level in alreadyCleared
+    override suspend fun isCleared(level: Int, track: Track): Boolean =
+        level in if (track == Track.EXPERT) alreadyClearedExpert else alreadyCleared
 }
 
 class FakeReview(private val answer: Boolean = false) : ReviewPrompter {
@@ -159,8 +163,9 @@ fun newGameViewModel(
     settings: GameSettings = FakeGameSettings(),
     source: LevelSource = FixedBoardSource(),
     rewarded: com.postpole.dartlane.ads.RewardedHints = com.postpole.dartlane.ads.NoRewardedHints,
+    track: Track = Track.MAIN,
 ) = GameViewModel(
-    SavedStateHandle(mapOf("level" to level)),
+    SavedStateHandle(mapOf("level" to level, "track" to track.code)),
     LevelRepository(source, Dispatchers.Unconfined),
     progress,
     hooks,

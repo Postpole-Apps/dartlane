@@ -1,14 +1,15 @@
 package com.postpole.dartlane.data
 
 import com.postpole.dartlane.engine.GameState
+import com.postpole.dartlane.engine.Track
 
 /** What the game screen needs from progress storage. [ProgressRepository] is the real one. */
 interface GameProgress {
-    suspend fun loadSavedGame(level: Int): LoadedGame?
+    suspend fun loadSavedGame(level: Int, track: Track = Track.MAIN): LoadedGame?
 
-    suspend fun saveGame(level: Int, state: GameState, hints: Int)
+    suspend fun saveGame(level: Int, state: GameState, hints: Int, track: Track = Track.MAIN)
 
-    suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int)
+    suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int, track: Track = Track.MAIN)
 
-    suspend fun isCleared(level: Int): Boolean
+    suspend fun isCleared(level: Int, track: Track = Track.MAIN): Boolean
 }

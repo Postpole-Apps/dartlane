@@ -1,6 +1,7 @@
 package com.postpole.dartlane.data
 
 import com.postpole.dartlane.engine.Board
+import com.postpole.dartlane.engine.Track
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,15 +11,16 @@ class LevelRepository(
     private val source: LevelSource,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private val cache = object : LinkedHashMap<Int, Board>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Board>?): Boolean =
+    private val cache = object : LinkedHashMap<Pair<Track, Int>, Board>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Track, Int>, Board>?): Boolean =
             size > CACHE_SIZE
     }
 
-    suspend fun board(n: Int): Board {
-        synchronized(cache) { cache[n] }?.let { return it }
-        val board = withContext(dispatcher) { source.load(n) }
-        synchronized(cache) { cache[n] = board }
+    suspend fun board(n: Int, track: Track = Track.MAIN): Board {
+        val key = track to n
+        synchronized(cache) { cache[key] }?.let { return it }
+        val board = withContext(dispatcher) { source.load(n, track) }
+        synchronized(cache) { cache[key] = board }
         return board
     }
 

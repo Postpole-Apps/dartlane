@@ -9,6 +9,7 @@ import com.postpole.dartlane.engine.CHAIN
 import com.postpole.dartlane.engine.GameState
 import com.postpole.dartlane.engine.Rules
 import com.postpole.dartlane.engine.TapOutcome
+import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.engine.board
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,7 @@ class MutableClock(var now: Long = 1_000) : Clock() {
 
 /** Every level uses the same small board. */
 class FixedBoardSource(private val board: Board = board(CHAIN)) : LevelSource {
-    override fun load(n: Int): Board = board
+    override fun load(n: Int, track: Track): Board = board
 }
 
 /** In-memory Room plus a throwaway DataStore file, wired like the app. Call [close] when done. */
@@ -42,9 +43,10 @@ class ProgressTestEnv(val clock: MutableClock = MutableClock()) {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val file: File = Files.createTempFile("progress-test", ".preferences_pb").toFile().also { it.delete() }
-    val store = ProgressStore(PreferenceDataStoreFactory.create(scope = scope) { file })
+    val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+    val store = ProgressStore(dataStore)
     val levels = LevelRepository(FixedBoardSource(), Dispatchers.Unconfined)
-    val progress = ProgressRepository(db.levelResultDao(), store, levels, clock)
+    val progress = ProgressRepository(db.levelResultDao(), db.expertResultDao(), store, levels, clock)
     val backup = BackupRepository(progress, clock)
 
     fun close() {

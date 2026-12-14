@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 fun DartlaneTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
+    boardTheme: BoardTheme = BoardTheme.SLATE,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = when {
@@ -23,7 +24,7 @@ fun DartlaneTheme(
         darkTheme -> SlateLaneDark
         else -> SlateLaneLight
     }
-    CompositionLocalProvider(LocalBoardColors provides if (darkTheme) BoardColorsDark else BoardColorsLight) {
+    CompositionLocalProvider(LocalBoardColors provides boardTheme.boardColors(darkTheme)) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = DartlaneTypography,

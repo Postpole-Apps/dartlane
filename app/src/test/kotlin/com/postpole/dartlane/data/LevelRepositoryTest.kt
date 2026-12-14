@@ -5,13 +5,14 @@ import com.postpole.dartlane.engine.IntroLevels
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import com.postpole.dartlane.engine.Track
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LevelRepositoryTest {
     private class CountingSource : LevelSource {
         val loads = AtomicInteger()
-        override fun load(n: Int): Board {
+        override fun load(n: Int, track: Track): Board {
             loads.incrementAndGet()
             return IntroLevels.board(1)
         }

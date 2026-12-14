@@ -21,6 +21,7 @@ import com.postpole.dartlane.engine.LevelBand
 import com.postpole.dartlane.engine.MAX_LEVEL
 import com.postpole.dartlane.engine.Rules
 import com.postpole.dartlane.engine.TapOutcome
+import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.review.ReviewPrompter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -90,6 +91,9 @@ class GameViewModel @Inject constructor(
 ) : ViewModel() {
     val level: Int = (savedStateHandle.get<Int>("level") ?: 1).coerceIn(1, MAX_LEVEL)
 
+    /** The track this level belongs to; a missing argument means the main track. */
+    val track: Track = Track.fromCode(savedStateHandle.get<String>("track"))
+
     /** Set by the screen from the system animation scale. */
     @Volatile var reducedMotion: Boolean = false
 
@@ -121,7 +125,14 @@ class GameViewModel @Inject constructor(
 
     private val band get() = LevelBand.of(level).code
 
-    private val hasUnlimitedHints get() = level <= UNLIMITED_HINT_MAX_LEVEL
+    /** Only the first main levels have unlimited hints; every Expert board uses the daily hints. */
+    private val hasUnlimitedHints get() = track == Track.MAIN && level <= UNLIMITED_HINT_MAX_LEVEL
+
+    /** Analytics params; the Expert track adds `track=expert` (main events stay as they were). */
+    private fun params(vararg pairs: Pair<String, Any>): Map<String, Any> = buildMap {
+        putAll(pairs)
+        if (track == Track.EXPERT) put(AnalyticsParams.TRACK, track.code)
+    }
 
     /** True when the "Watch an ad for 1 hint" offer may be shown in the no-hints sheet. */
     val rewardedAvailable: StateFlow<Boolean> =
@@ -152,7 +163,7 @@ class GameViewModel @Inject constructor(
 
     private suspend fun load() {
         val loaded = try {
-            progress.loadSavedGame(level)
+            progress.loadSavedGame(level, track)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -163,7 +174,7 @@ class GameViewModel @Inject constructor(
             game = loaded.state.copy(hints = loaded.hints)
         } else {
             game = try {
-                GameState.start(levels.board(level))
+                GameState.start(levels.board(level, track))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -174,10 +185,10 @@ class GameViewModel @Inject constructor(
         }
         analytics.logEvent(
             AnalyticsEvents.LEVEL_START,
-            mapOf(AnalyticsParams.LEVEL_BAND to band, AnalyticsParams.RESUMED to yesNo(loaded != null)),
+            params(AnalyticsParams.LEVEL_BAND to band, AnalyticsParams.RESUMED to yesNo(loaded != null)),
         )
         showTip = try {
-            level in 1..2 && !settings.tipSeen(level).first()
+            track == Track.MAIN && level in 1..2 && !settings.tipSeen(level).first()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -238,7 +249,7 @@ class GameViewModel @Inject constructor(
             val unlimited = hasUnlimitedHints
             if (!unlimited && !hintBudget.consume()) {
                 hintsOutOpen = true
-                analytics.logEvent(AnalyticsEvents.HINTS_OUT, mapOf(AnalyticsParams.LEVEL_BAND to band))
+                analytics.logEvent(AnalyticsEvents.HINTS_OUT, params(AnalyticsParams.LEVEL_BAND to band))
                 publish()
                 return
             }
@@ -250,7 +261,7 @@ class GameViewModel @Inject constructor(
             hintTick++
             analytics.logEvent(
                 AnalyticsEvents.HINT_USED,
-                mapOf(
+                params(
                     AnalyticsParams.LEVEL_BAND to band,
                     AnalyticsParams.SOURCE to when {
                         rewardedHint -> AnalyticsParams.SOURCE_REWARDED
@@ -320,7 +331,7 @@ class GameViewModel @Inject constructor(
         hintDartId = null
         dirty = true
         lastResult = TapResult.None
-        analytics.logEvent(AnalyticsEvents.LEVEL_RESTART, mapOf(AnalyticsParams.LEVEL_BAND to band))
+        analytics.logEvent(AnalyticsEvents.LEVEL_RESTART, params(AnalyticsParams.LEVEL_BAND to band))
         scheduleSave()
         publish()
     }
@@ -338,7 +349,7 @@ class GameViewModel @Inject constructor(
         hintDartId = null
         dirty = false
         lastResult = TapResult.None
-        analytics.logEvent(AnalyticsEvents.LEVEL_RESTART, mapOf(AnalyticsParams.LEVEL_BAND to band))
+        analytics.logEvent(AnalyticsEvents.LEVEL_RESTART, params(AnalyticsParams.LEVEL_BAND to band))
         publish()
     }
 
@@ -367,7 +378,7 @@ class GameViewModel @Inject constructor(
         if (!dirty || current.isComplete) return
         dirty = false
         try {
-            withContext(NonCancellable) { progress.saveGame(level, current, current.hints) }
+            withContext(NonCancellable) { progress.saveGame(level, current, current.hints, track) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -383,8 +394,8 @@ class GameViewModel @Inject constructor(
             if (!reducedMotion) delay(exitDurationMs(travel))
             val done = game ?: return@launch
             val replay = try {
-                val before = progress.isCleared(level)
-                progress.recordClear(level, done.taps, done.bumps, done.hints)
+                val before = progress.isCleared(level, track)
+                progress.recordClear(level, done.taps, done.bumps, done.hints, track)
                 before
             } catch (e: CancellationException) {
                 throw e
@@ -394,7 +405,7 @@ class GameViewModel @Inject constructor(
             }
             analytics.logEvent(
                 AnalyticsEvents.LEVEL_COMPLETE,
-                mapOf(
+                params(
                     AnalyticsParams.LEVEL_BAND to band,
                     AnalyticsParams.CLEAN to yesNo(done.bumps == 0),
                     AnalyticsParams.REPLAY to yesNo(replay),

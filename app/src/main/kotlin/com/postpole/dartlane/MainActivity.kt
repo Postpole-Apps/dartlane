@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            DartlaneTheme(darkTheme = dark, dynamicColor = theme.dynamicColor) {
+            DartlaneTheme(darkTheme = dark, dynamicColor = theme.dynamicColor, boardTheme = theme.boardTheme) {
                 AppNavHost(onScreen = viewModel::onScreen)
                 if (updateReady && !dismissed) {
                     AlertDialog(

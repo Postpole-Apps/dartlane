@@ -6,9 +6,11 @@ import com.postpole.dartlane.ads.AdsController
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
+import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.data.LevelResult
 import com.postpole.dartlane.data.ProgressRepository
 import com.postpole.dartlane.engine.LevelBand
+import com.postpole.dartlane.engine.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,27 +41,39 @@ fun levelsUiState(current: Int, results: List<LevelResult>, saved: Int?): Levels
 
 @HiltViewModel
 class LevelsViewModel @Inject constructor(
-    progress: ProgressRepository,
+    private val progress: ProgressRepository,
     private val analytics: Analytics,
     ads: AdsController,
+    billing: BillingRepository,
 ) : ViewModel() {
     /** Whether the Levels banner may show; false at once when Remove ads is owned. */
     val bannerAllowed: StateFlow<Boolean> = ads.bannerAllowed
 
+    /** True for a Pro owner: the Expert card opens the track instead of the Pro screen. */
+    val isPro: StateFlow<Boolean> = billing.isPro
+
     /** Null until the first values arrive from storage. */
-    val state: StateFlow<LevelsUiState?> = combine(
-        progress.currentLevel,
-        progress.results,
-        progress.savedGameLevel,
+    val state: StateFlow<LevelsUiState?> = stateFor(Track.MAIN)
+
+    /** The Expert track's state, the same shape as [state]. */
+    val expertState: StateFlow<LevelsUiState?> = stateFor(Track.EXPERT)
+
+    private fun stateFor(track: Track): StateFlow<LevelsUiState?> = combine(
+        progress.currentLevelFor(track),
+        progress.resultsFor(track),
+        progress.savedGameLevelFor(track),
     ) { current, results, saved ->
         levelsUiState(current, results, saved)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Logs only the level band, never the level number. */
-    fun onLevelSelected(level: Int) {
+    /** Logs only the level band (and `track=expert` for Expert), never the level number. */
+    fun onLevelSelected(level: Int, track: Track = Track.MAIN) {
         analytics.logEvent(
             AnalyticsEvents.LEVEL_SELECTED,
-            mapOf(AnalyticsParams.LEVEL_BAND to LevelBand.of(level).code),
+            buildMap {
+                put(AnalyticsParams.LEVEL_BAND, LevelBand.of(level).code)
+                if (track == Track.EXPERT) put(AnalyticsParams.TRACK, track.code)
+            },
         )
     }
 }

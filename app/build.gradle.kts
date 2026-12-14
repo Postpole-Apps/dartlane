@@ -139,6 +139,9 @@ android {
         buildConfig = true
     }
 
+    // The exported Room schemas, so MigrationTestHelper (Robolectric) can open the old database
+    // versions. Robolectric reads the debug variant's merged assets; release builds never see them.
+    sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -205,6 +208,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.ext.junit)
 }

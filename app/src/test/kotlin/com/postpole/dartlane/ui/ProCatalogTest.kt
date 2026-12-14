@@ -16,22 +16,22 @@ import com.postpole.dartlane.ui.levels.LevelsUiState
 import com.postpole.dartlane.ui.settings.PurchasesSection
 import com.postpole.dartlane.ui.theme.DartlaneTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class ProCatalogHiddenTest {
+class ProCatalogTest {
     @get:Rule val rule = createComposeRule()
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private fun str(id: Int) = context.getString(id)
 
-    @Test fun catalogIsOff() = assertFalse(ProCatalog.ENABLED)
+    @Test fun catalogIsOn() = assertTrue(ProCatalog.ENABLED)
 
-    private fun settings(isPro: Boolean = false, adsHidden: Boolean = false, onRestore: () -> Unit = {}) {
+    private fun settings(isPro: Boolean = false, adsHidden: Boolean = false, onOpenPro: () -> Unit = {}) {
         rule.setContent {
             DartlaneTheme(darkTheme = false) {
                 PurchasesSection(
@@ -41,57 +41,43 @@ class ProCatalogHiddenTest {
                     removeAdsUnavailable = false,
                     onBuyRemoveAds = {},
                     onRemoveAdsShown = {},
-                    onOpenPro = {},
-                    onRestore = onRestore,
+                    onOpenPro = onOpenPro,
+                    onRestore = {},
                 )
             }
         }
     }
 
-    @Test fun settings_hasNoUpgradeToProRow_andNoPlaceholderFeatures() {
-        settings()
-        rule.onNodeWithText(str(R.string.upgrade_to_pro)).assertDoesNotExist()
-        rule.onNodeWithText(str(R.string.pro_active)).assertDoesNotExist()
-        rule.onNodeWithText(str(R.string.pro_feature_1)).assertDoesNotExist()
-        // Remove ads and Restore are still there.
+    @Test fun settings_hasTheUpgradeRow_thatOpensPro() {
+        var opened = 0
+        settings(onOpenPro = { opened++ })
+        rule.onNodeWithText(str(R.string.upgrade_to_pro)).performClick()
+        assertEquals(1, opened)
+        rule.onNodeWithText(str(R.string.settings_section_pro)).assertExists()
         rule.onNodeWithText(str(R.string.remove_ads)).assertExists()
         rule.onNodeWithText("PRICE").assertExists()
-        rule.onNodeWithText(str(R.string.pro_restore)).assertExists()
     }
 
-    @Test fun settings_noUpgradeRow_evenForAProOwner() {
+    @Test fun settings_proOwnerSeesProActive_andNoUpgradeRow() {
         settings(isPro = true, adsHidden = true)
         rule.onNodeWithText(str(R.string.upgrade_to_pro)).assertDoesNotExist()
-        rule.onNodeWithText(str(R.string.pro_active)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.pro_active)).assertExists()
         rule.onNodeWithText(str(R.string.remove_ads_owned)).assertExists()
     }
 
-    @Test fun settings_headerDoesNotSayPro() {
-        settings()
-        rule.onNodeWithText(str(R.string.settings_section_pro)).assertDoesNotExist()
-        rule.onNodeWithText(str(R.string.settings_section_purchases)).assertExists()
-    }
-
-    @Test fun proSettingsRows_appearOnlyWhenTheCatalogIsSwitchedOn() {
-        // The switch is a parameter so the "on" shape is covered too; the app always passes ProCatalog.ENABLED.
-        rule.setContent {
-            DartlaneTheme(darkTheme = false) {
-                PurchasesSection(
-                    adsHidden = false, isPro = false, removeAdsPrice = null, removeAdsUnavailable = false,
-                    onBuyRemoveAds = {}, onRemoveAdsShown = {}, onOpenPro = {}, onRestore = {},
-                    proEnabled = true,
-                )
-            }
-        }
+    @Test fun removeAdsOwnerWithoutPro_stillSeesTheUpgradeRow() {
+        settings(isPro = false, adsHidden = true)
+        rule.onNodeWithText(str(R.string.remove_ads_owned)).assertExists()
         rule.onNodeWithText(str(R.string.upgrade_to_pro)).assertExists()
     }
 
-    @Test fun proRoute_cannotBeReachedFromSettings() {
-        var onOpenPro: (() -> Unit)? = null
+    @Test fun proRoute_isANoOp_whileTheCatalogIsSwitchedOff() {
+        var openPro: ((String) -> Unit)? = null
         rule.setContent {
             DartlaneTheme(darkTheme = false) {
                 AppNavHost(
-                    levelsScreen = { onSettings, _ ->
+                    proEnabled = false,
+                    levelsScreen = { onSettings, _, _, _ ->
                         LevelsContent(
                             state = LevelsUiState(currentLevel = 1, cleared = emptySet(), savedGameLevel = null),
                             onOpenSettings = onSettings,
@@ -99,22 +85,17 @@ class ProCatalogHiddenTest {
                         )
                     },
                     settingsScreen = { _, open ->
-                        onOpenPro = open
-                        Text("settings-stub", Modifier.clickable(onClick = open))
+                        openPro = open
+                        Text("settings-stub", Modifier.clickable { open("settings") })
                     },
                 )
             }
         }
-        rule.onNodeWithText(str(R.string.levels_title)).assertExists()
-        // Levels -> Settings, then use the Settings entry point (tapping the stub, and calling it directly).
         rule.onNodeWithContentDescription(str(R.string.cd_settings)).performClick()
         rule.onNodeWithText("settings-stub").performClick()
-        rule.runOnIdle { onOpenPro?.invoke() }
+        rule.runOnIdle { openPro?.invoke("expert_locked") }
         rule.waitForIdle()
-        // Still on Settings: the Pro screen never opened and nothing from it is on screen.
+        // Still on Settings: the Pro screen never opened.
         rule.onNodeWithText("settings-stub").assertExists()
-        rule.onNodeWithText(str(R.string.pro_features_title)).assertDoesNotExist()
-        rule.onNodeWithText(str(R.string.pro_feature_1)).assertDoesNotExist()
-        assertEquals(false, ProCatalog.ENABLED)
     }
 }
