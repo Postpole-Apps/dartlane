@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +85,13 @@ fun LevelsScreen(
 
 private enum class TileState { Cleared, Current, Locked }
 
+/** Content-description resource for a tile; cleared tiles with a clean best result say so. */
+private fun tileDescriptionRes(tileState: TileState, clean: Boolean): Int = when (tileState) {
+    TileState.Cleared -> if (clean) R.string.cd_level_cleared_clean else R.string.cd_level_cleared
+    TileState.Current -> R.string.cd_level_current
+    TileState.Locked -> R.string.cd_level_locked
+}
+
 /** Stateless Levels screen. A null [state] means progress is still loading. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,7 +153,7 @@ private fun LevelsGrid(state: LevelsUiState, onOpenLevel: (Int) -> Unit, modifie
         for (chapter in 1..lastChapter) {
             val range = LevelCatalog.levelsIn(chapter)
             item(key = "chapter-$chapter", span = { GridItemSpan(maxLineSpan) }) {
-                ChapterHeader(chapter, range.count { it in state.cleared }, range.count())
+                ChapterHeader(chapter, range.count { it in state.cleared }, range.count(), range.count { it in state.clean })
             }
             items(range.count(), key = { "level-${range.first + it}" }) { offset ->
                 val level = range.first + offset
@@ -154,7 +162,7 @@ private fun LevelsGrid(state: LevelsUiState, onOpenLevel: (Int) -> Unit, modifie
                     level in state.cleared -> TileState.Cleared
                     else -> TileState.Current
                 }
-                LevelTile(level, tileState, onOpenLevel)
+                LevelTile(level, tileState, tileState == TileState.Cleared && level in state.clean, onOpenLevel)
             }
         }
     }
@@ -183,7 +191,7 @@ private fun ContinueCard(state: LevelsUiState, onOpenLevel: (Int) -> Unit) {
 }
 
 @Composable
-private fun ChapterHeader(chapter: Int, cleared: Int, total: Int) {
+private fun ChapterHeader(chapter: Int, cleared: Int, total: Int, clean: Int) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Sizes.touchTargetMin),
         verticalAlignment = Alignment.CenterVertically,
@@ -195,7 +203,11 @@ private fun ChapterHeader(chapter: Int, cleared: Int, total: Int) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            pluralStringResource(R.plurals.chapter_cleared, cleared, cleared, total),
+            stringResource(
+                R.string.chapter_progress_format,
+                pluralStringResource(R.plurals.chapter_cleared, cleared, cleared, total),
+                pluralStringResource(R.plurals.chapter_clean, clean, clean),
+            ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp),
@@ -204,7 +216,7 @@ private fun ChapterHeader(chapter: Int, cleared: Int, total: Int) {
 }
 
 @Composable
-private fun LevelTile(level: Int, tileState: TileState, onOpenLevel: (Int) -> Unit) {
+private fun LevelTile(level: Int, tileState: TileState, clean: Boolean, onOpenLevel: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
     val (container, content) = when (tileState) {
@@ -212,14 +224,7 @@ private fun LevelTile(level: Int, tileState: TileState, onOpenLevel: (Int) -> Un
         TileState.Current -> colors.primary to colors.onPrimary
         TileState.Locked -> colors.surfaceContainerHigh to colors.onSurfaceVariant
     }
-    val description = stringResource(
-        when (tileState) {
-            TileState.Cleared -> R.string.cd_level_cleared
-            TileState.Current -> R.string.cd_level_current
-            TileState.Locked -> R.string.cd_level_locked
-        },
-        level,
-    )
+    val description = stringResource(tileDescriptionRes(tileState, clean), level)
     val ring = colors.tertiary
     var base = Modifier.size(Sizes.levelTile)
     if (tileState == TileState.Current) base = base.then(Modifier.ringBehind(ring, 2.dp, 16.dp))
@@ -229,7 +234,17 @@ private fun LevelTile(level: Int, tileState: TileState, onOpenLevel: (Int) -> Un
         Box(Modifier.fillMaxSize().clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
             TileNumber(level, content)
             when (tileState) {
-                TileState.Cleared -> TileIcon(Icons.Filled.Check, content)
+                TileState.Cleared -> {
+                    TileIcon(Icons.Filled.Check, content)
+                    if (clean) {
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = colors.tertiary,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(16.dp),
+                        )
+                    }
+                }
                 TileState.Locked -> TileIcon(Icons.Filled.Lock, content)
                 TileState.Current -> Unit
             }

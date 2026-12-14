@@ -31,6 +31,8 @@
     <string name="cleared_title_format">Level %1$d cleared</string>
     <string name="cleared_stats_format">%1$s · %2$s</string>
     <string name="cleared_clean">Clean clear: no bumps</string>
+    <string name="cleared_replay_hint">Replay for a clean clear</string>
+    <string name="cleared_replay">Replay</string>
     <string name="next_level">Next level</string>
     <string name="back_to_levels">Levels</string>
     <string name="cd_settings">Settings</string>
@@ -85,7 +87,13 @@
         <item quantity="one">%1$d of %2$d cleared</item>
         <item quantity="other">%1$d of %2$d cleared</item>
     </plurals>
+    <plurals name="chapter_clean">
+        <item quantity="one">%1$d clean</item>
+        <item quantity="other">%1$d clean</item>
+    </plurals>
+    <string name="chapter_progress_format">%1$s · %2$s</string>
     <string name="cd_level_cleared">Level %1$d, cleared</string>
+    <string name="cd_level_cleared_clean">Level %1$d, cleared, clean</string>
     <string name="cd_level_current">Level %1$d, next to play</string>
     <string name="cd_level_locked">Level %1$d, locked</string>
     <string name="backup_exported_generic">File saved.</string>

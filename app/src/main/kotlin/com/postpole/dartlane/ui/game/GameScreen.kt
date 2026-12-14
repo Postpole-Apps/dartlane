@@ -139,6 +139,7 @@ fun GameScreen(
         loadFailed = loadFailed,
         onHint = viewModel::onHint,
         onHintsOutDismiss = viewModel::onHintsOutDismissed,
+        onReplay = viewModel::onReplay,
         onNext = {
             scope.launch {
                 context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
@@ -172,6 +173,7 @@ fun GameContent(
     loadFailed: Boolean = false,
     onHint: () -> Unit = {},
     onHintsOutDismiss: () -> Unit = {},
+    onReplay: () -> Unit = {},
 ) {
     var confirmRestart by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -197,6 +199,7 @@ fun GameContent(
                         hasNext = state.hasNext,
                         onNext = onNext,
                         onLevels = onLevels,
+                        onReplay = onReplay,
                     )
                 } else {
                     ControlBar(

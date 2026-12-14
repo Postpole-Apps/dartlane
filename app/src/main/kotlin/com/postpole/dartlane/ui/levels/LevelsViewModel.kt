@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
+import com.postpole.dartlane.data.LevelResult
 import com.postpole.dartlane.data.ProgressRepository
 import com.postpole.dartlane.engine.LevelBand
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,7 +23,18 @@ data class LevelsUiState(
     val currentLevel: Int,
     val cleared: Set<Int>,
     val savedGameLevel: Int?,
+    /** Cleared levels whose best result has no bumps. */
+    val clean: Set<Int> = emptySet(),
 )
+
+/** Maps stored results to the Levels screen state; a level is clean when its best result has 0 bumps. */
+fun levelsUiState(current: Int, results: List<LevelResult>, saved: Int?): LevelsUiState =
+    LevelsUiState(
+        currentLevel = current,
+        cleared = results.mapTo(HashSet()) { it.level },
+        savedGameLevel = saved,
+        clean = results.filter { it.bestBumps == 0 }.mapTo(HashSet()) { it.level },
+    )
 
 @HiltViewModel
 class LevelsViewModel @Inject constructor(
@@ -35,7 +47,7 @@ class LevelsViewModel @Inject constructor(
         progress.results,
         progress.savedGameLevel,
     ) { current, results, saved ->
-        LevelsUiState(current, results.mapTo(HashSet()) { it.level }, saved)
+        levelsUiState(current, results, saved)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Logs only the level band, never the level number. */

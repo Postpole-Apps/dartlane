@@ -52,7 +52,7 @@ class LevelsScreenTest {
         rule.onNodeWithText(str(R.string.continue_play)).assertExists()
         rule.onNodeWithText(str(R.string.chapter_format, 1)).assertExists()
         rule.onNodeWithText(str(R.string.chapter_format, 2)).assertDoesNotExist()
-        rule.onNodeWithText("0 of 50 cleared").assertExists()
+        rule.onNodeWithText("0 of 50 cleared · 0 clean").assertExists()
     }
 
     @Test fun savedGameForCurrentLevel_addsInProgress() {
@@ -68,6 +68,24 @@ class LevelsScreenTest {
         rule.onNodeWithContentDescription(str(R.string.cd_level_cleared, 2)).assertExists()
         rule.onNodeWithContentDescription(str(R.string.cd_level_current, 3)).assertExists()
         rule.onNodeWithContentDescription(str(R.string.cd_level_locked, 4)).assertExists()
+    }
+
+    @Test fun cleanTile_sayCleanToTalkBack_otherClearedTilesDoNot() {
+        show(LevelsUiState(currentLevel = 4, cleared = setOf(1, 2, 3), savedGameLevel = null, clean = setOf(1, 3)))
+        rule.onNodeWithContentDescription(str(R.string.cd_level_cleared_clean, 1)).assertExists()
+        rule.onNodeWithContentDescription(str(R.string.cd_level_cleared, 2)).assertExists()
+        rule.onNodeWithContentDescription(str(R.string.cd_level_cleared_clean, 3)).assertExists()
+        rule.onNodeWithContentDescription(str(R.string.cd_level_current, 4)).assertExists()
+    }
+
+    @Test fun chapterHeader_showsCleanCount() {
+        show(LevelsUiState(currentLevel = 4, cleared = setOf(1, 2, 3), savedGameLevel = null, clean = setOf(1, 3)))
+        rule.onNodeWithText("3 of 50 cleared · 2 clean").assertExists()
+    }
+
+    @Test fun chapterHeader_cleanCountZero() {
+        show(fresh)
+        rule.onNodeWithText("0 of 50 cleared · 0 clean").assertExists()
     }
 
     @Test fun lockedTile_hasNoClickAction_othersOpenTheLevel() {
@@ -88,7 +106,7 @@ class LevelsScreenTest {
         rule.onNodeWithContentDescription(str(R.string.cd_level_current, 13)).assertExists()
         rule.onNode(hasScrollAction()).performScrollToIndex(0)
         rule.onNodeWithText(str(R.string.continue_level_format, 13)).assertExists()
-        rule.onNodeWithText("12 of 50 cleared").assertExists()
+        rule.onNodeWithText("12 of 50 cleared · 0 clean").assertExists()
     }
 
     @Test fun everyTileAndButtonIsAtLeast48dp() {

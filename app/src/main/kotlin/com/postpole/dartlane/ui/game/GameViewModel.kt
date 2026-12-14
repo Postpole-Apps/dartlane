@@ -282,6 +282,23 @@ class GameViewModel @Inject constructor(
         publish()
     }
 
+    /**
+     * Starts the level over from the cleared card. Nothing is stored until the next clear, and
+     * recordClear's merge keeps the better run, so a worse replay never replaces the old result.
+     */
+    fun onReplay() {
+        val current = game ?: return
+        if (!cleared) return
+        game = Rules.restart(current)
+        cleared = false
+        reviewRequested = false
+        hintDartId = null
+        dirty = false
+        lastResult = TapResult.None
+        analytics.logEvent(AnalyticsEvents.LEVEL_RESTART, mapOf(AnalyticsParams.LEVEL_BAND to band))
+        publish()
+    }
+
     /** Saves right away; called from the screen's onStop and when it is left. */
     fun onStop() {
         saveJob?.cancel()
