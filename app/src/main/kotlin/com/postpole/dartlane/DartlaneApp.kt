@@ -12,11 +12,11 @@ import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.billing.BillingRepository
 import dagger.hilt.android.HiltAndroidApp
+import com.postpole.dartlane.analytics.safeScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 @HiltAndroidApp
 class DartlaneApp : Application() {
@@ -36,20 +36,36 @@ class DartlaneApp : Application() {
     }
 
     private fun logLaunch() {
-        analytics.logEvent(AnalyticsEvents.APP_OPEN)
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            var first = false
-            dataStore.edit {
-                if (it[LAUNCHED_BEFORE] != true) {
-                    first = true
-                    it[LAUNCHED_BEFORE] = true
-                }
-            }
-            if (first) analytics.logEvent(AnalyticsEvents.FIRST_LAUNCH)
-        }
+        logLaunch(analytics, dataStore, safeScope(analytics))
     }
+}
 
-    private companion object {
-        val LAUNCHED_BEFORE = booleanPreferencesKey("launched_before")
+/** Logs `app_open` immediately and `first_launch` (once per install) in [scope]. */
+internal fun logLaunch(analytics: Analytics, dataStore: DataStore<Preferences>, scope: CoroutineScope) {
+    analytics.logEvent(AnalyticsEvents.APP_OPEN)
+    scope.launch { logFirstLaunch(analytics, dataStore) }
+}
+
+private val LAUNCHED_BEFORE = booleanPreferencesKey("launched_before")
+
+/**
+ * Logs `first_launch` once per install. A DataStore failure is recorded as one non-fatal and
+ * only skips the event; cancellation is propagated.
+ */
+internal suspend fun logFirstLaunch(analytics: Analytics, dataStore: DataStore<Preferences>) {
+    var first = false
+    try {
+        dataStore.edit {
+            if (it[LAUNCHED_BEFORE] != true) {
+                first = true
+                it[LAUNCHED_BEFORE] = true
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        analytics.recordNonFatal(e)
+        return
     }
+    if (first) analytics.logEvent(AnalyticsEvents.FIRST_LAUNCH)
 }
