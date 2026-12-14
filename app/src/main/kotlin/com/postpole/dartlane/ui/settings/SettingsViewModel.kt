@@ -1,9 +1,16 @@
 package com.postpole.dartlane.ui.settings
 
+import android.app.Activity
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.postpole.dartlane.ads.ConsentManager
+import com.postpole.dartlane.ads.SessionTracker
+import com.postpole.dartlane.billing.BillingMessage
+import com.postpole.dartlane.billing.Entitlements
+import com.postpole.dartlane.billing.ProductIds
+import kotlinx.coroutines.flow.map
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
@@ -42,8 +49,33 @@ class SettingsViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val backup: BackupRepository,
     private val analytics: Analytics,
+    private val consent: ConsentManager,
+    private val sessions: SessionTracker,
 ) : ViewModel() {
     val isPro: StateFlow<Boolean> = billing.isPro
+    val entitlements: StateFlow<Entitlements> = billing.entitlements
+
+    /** `formattedPrice` of Remove ads from Play, null while loading. */
+    val removeAdsPrice: StateFlow<String?> = billing.price(ProductIds.REMOVE_ADS)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val removeAdsUnavailable: StateFlow<Boolean> = billing.unavailable(ProductIds.REMOVE_ADS)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val privacyOptionsRequired: StateFlow<Boolean> = consent.state.map { it.privacyOptionsRequired }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val billingMessages: Flow<BillingMessage> = billing.messages
+
+    fun buyRemoveAds(activity: Activity) {
+        billing.launchPurchase(activity, ProductIds.REMOVE_ADS)
+    }
+
+    fun openPrivacyOptions(activity: Activity) = consent.showPrivacyOptions(activity)
+
+    /** `remove_ads_view`: the first time the row is shown in a session. */
+    fun onRemoveAdsShown() {
+        if (sessions.markRemoveAdsViewed()) {
+            analytics.logEvent(AnalyticsEvents.REMOVE_ADS_VIEW)
+        }
+    }
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)

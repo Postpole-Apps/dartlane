@@ -17,6 +17,9 @@ interface HintBudget {
 
     /** Uses one hint. False, with nothing changed, when none are left. */
     suspend fun consume(): Boolean
+
+    /** Adds exactly one hint to today's budget (an earned rewarded hint). */
+    suspend fun grantOne()
 }
 
 /** Levels up to this one give unlimited hints that never use the daily budget. */
@@ -35,14 +38,20 @@ class HintAllowance(
 ) : HintBudget {
     private fun today(): Long = clock.instant().atZone(zone()).toLocalDate().toEpochDay()
 
-    private fun limit(): Int =
+    private fun freeLimit(): Int =
         config.freePerDay.coerceIn(HintConfig.MIN_FREE_PER_DAY, HintConfig.MAX_FREE_PER_DAY)
 
     private fun usedToday(prefs: Preferences, day: Long): Int =
         if (prefs[HINT_DAY] == day) prefs[HINTS_USED] ?: 0 else 0
 
+    private fun bonusToday(prefs: Preferences, day: Long): Int =
+        if (prefs[HINT_DAY] == day) prefs[HINTS_BONUS] ?: 0 else 0
+
+    private fun limit(prefs: Preferences, day: Long): Int = freeLimit() + bonusToday(prefs, day)
+
     override val remainingToday: Flow<Int> = dataStore.data.map { prefs ->
-        (limit() - usedToday(prefs, today())).coerceAtLeast(0)
+        val day = today()
+        (limit(prefs, day) - usedToday(prefs, day)).coerceAtLeast(0)
     }
 
     override suspend fun consume(): Boolean {
@@ -50,17 +59,31 @@ class HintAllowance(
         dataStore.edit { prefs ->
             val day = today()
             val used = usedToday(prefs, day)
-            if (used < limit()) {
+            if (used < limit(prefs, day)) {
+                val bonus = bonusToday(prefs, day)
                 prefs[HINT_DAY] = day
                 prefs[HINTS_USED] = used + 1
+                prefs[HINTS_BONUS] = bonus
                 allowed = true
             }
         }
         return allowed
     }
 
+    override suspend fun grantOne() {
+        dataStore.edit { prefs ->
+            val day = today()
+            val used = usedToday(prefs, day)
+            val bonus = bonusToday(prefs, day)
+            prefs[HINT_DAY] = day
+            prefs[HINTS_USED] = used
+            prefs[HINTS_BONUS] = bonus + 1
+        }
+    }
+
     private companion object {
         val HINT_DAY = longPreferencesKey("hint_day")
         val HINTS_USED = intPreferencesKey("hints_used_today")
+        val HINTS_BONUS = intPreferencesKey("hints_bonus_today")
     }
 }

@@ -9,9 +9,11 @@ data class OwnedPurchase(
     val token: String,
     val status: PurchaseStatus,
     val acknowledged: Boolean,
+    /** The product ids this purchase covers. */
+    val productIds: List<String>,
 )
 
-/** Result of loading the Pro product from Play. */
+/** Result of loading one product from Play. */
 sealed interface ProductResult {
     data class Loaded(
         val formattedPrice: String,
@@ -52,13 +54,13 @@ interface BillingGateway {
     /** Returns true when connected (no-op if already connected). */
     suspend fun connect(): Boolean
 
-    suspend fun queryProduct(): ProductResult
+    suspend fun queryProduct(productId: String): ProductResult
 
-    /** Purchases of the Pro product currently owned, or null if the query failed. */
+    /** Purchases of our products currently owned (each with its `productIds`), or null if the query failed. */
     suspend fun queryPurchases(): List<OwnedPurchase>?
 
     /** Launches the Play purchase sheet. Returns false if it could not be launched. */
-    fun launchPurchase(activity: Activity): Boolean
+    fun launchPurchase(activity: Activity, productId: String): Boolean
 
     suspend fun acknowledge(token: String): Boolean
 }

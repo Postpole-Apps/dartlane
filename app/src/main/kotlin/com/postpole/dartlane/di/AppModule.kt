@@ -19,14 +19,27 @@ import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LevelResultDao
 import com.postpole.dartlane.data.LevelSource
 import com.postpole.dartlane.data.GameProgress
-import com.postpole.dartlane.data.DefaultHintConfig
+import com.postpole.dartlane.ads.AdsConfigSource
+import com.postpole.dartlane.ads.AdsController
+import com.postpole.dartlane.ads.AdsLevelFlowHooks
+import com.postpole.dartlane.ads.AdsPolicy
+import com.postpole.dartlane.ads.AdsSdk
+import com.postpole.dartlane.ads.AdsStore
+import com.postpole.dartlane.ads.ConsentManager
+import com.postpole.dartlane.ads.GoogleAdsSdk
+import com.postpole.dartlane.ads.InterstitialController
+import com.postpole.dartlane.ads.RemoteHintConfig
+import com.postpole.dartlane.ads.RewardedHintController
+import com.postpole.dartlane.ads.RewardedHints
+import com.postpole.dartlane.ads.SessionTracker
+import com.postpole.dartlane.ads.UmpConsentClient
+import com.postpole.dartlane.ads.createAdsConfigSource
 import com.postpole.dartlane.data.GameSettings
 import com.postpole.dartlane.data.HintAllowance
 import com.postpole.dartlane.data.HintBudget
 import com.postpole.dartlane.data.HintConfig
 import com.postpole.dartlane.data.SettingsRepository
 import com.postpole.dartlane.data.ProgressRepository
-import com.postpole.dartlane.ui.game.DefaultLevelFlowHooks
 import com.postpole.dartlane.ui.game.LevelFlowHooks
 import dagger.Module
 import dagger.Provides
@@ -62,7 +75,8 @@ object AppModule {
     fun provideGameProgress(progress: ProgressRepository): GameProgress = progress
 
     @Provides
-    fun provideLevelFlowHooks(): LevelFlowHooks = DefaultLevelFlowHooks()
+    fun provideLevelFlowHooks(interstitial: InterstitialController): LevelFlowHooks =
+        AdsLevelFlowHooks(interstitial)
 
     @Provides
     fun provideLevelResultDao(db: AppDatabase): LevelResultDao = db.levelResultDao()
@@ -79,7 +93,75 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideHintConfig(): HintConfig = DefaultHintConfig()
+    fun provideAdsConfigSource(@ApplicationContext context: Context): AdsConfigSource =
+        createAdsConfigSource(context)
+
+    @Provides
+    @Singleton
+    fun provideHintConfig(source: AdsConfigSource): HintConfig = RemoteHintConfig(source)
+
+    @Provides
+    @Singleton
+    fun provideAdsSdk(@ApplicationContext context: Context): AdsSdk = GoogleAdsSdk(context)
+
+    @Provides
+    @Singleton
+    fun provideConsentManager(
+        @ApplicationContext context: Context,
+        sdk: AdsSdk,
+        analytics: Analytics,
+    ): ConsentManager = ConsentManager(UmpConsentClient(context), sdk, analytics)
+
+    @Provides
+    @Singleton
+    fun provideSessionTracker(dataStore: DataStore<Preferences>, clock: Clock): SessionTracker =
+        SessionTracker(dataStore, clock) { ZoneId.systemDefault() }
+
+    @Provides
+    @Singleton
+    fun provideAdsStore(dataStore: DataStore<Preferences>): AdsStore = AdsStore(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideAdsController(
+        billing: BillingRepository,
+        source: AdsConfigSource,
+        consent: ConsentManager,
+        sessions: SessionTracker,
+        store: AdsStore,
+        clock: Clock,
+    ): AdsController = AdsController(
+        entitlements = billing.entitlements,
+        configSource = source,
+        consent = consent,
+        sessions = sessions,
+        store = store,
+        policy = AdsPolicy(clock, ZoneId.systemDefault()),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    @Provides
+    @Singleton
+    fun provideInterstitialController(
+        sdk: AdsSdk,
+        ads: AdsController,
+        store: AdsStore,
+        clock: Clock,
+        analytics: Analytics,
+    ): InterstitialController = InterstitialController(sdk, ads, store, clock, analytics)
+
+    @Provides
+    @Singleton
+    fun provideRewardedHintController(
+        sdk: AdsSdk,
+        ads: AdsController,
+        store: AdsStore,
+        clock: Clock,
+        analytics: Analytics,
+    ): RewardedHintController = RewardedHintController(sdk, ads, store, clock, analytics)
+
+    @Provides
+    fun provideRewardedHints(controller: RewardedHintController): RewardedHints = controller
 
     @Provides
     @Singleton

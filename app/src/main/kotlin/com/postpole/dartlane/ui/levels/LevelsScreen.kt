@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.R
+import com.postpole.dartlane.ads.LevelsBannerSlot
 import com.postpole.dartlane.engine.LevelCatalog
 import com.postpole.dartlane.ui.theme.NumberStyles
 import com.postpole.dartlane.ui.theme.Sizes
@@ -73,6 +74,7 @@ fun LevelsScreen(
     viewModel: LevelsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val bannerAllowed by viewModel.bannerAllowed.collectAsStateWithLifecycle()
     LevelsContent(
         state = state,
         onOpenSettings = onOpenSettings,
@@ -80,6 +82,7 @@ fun LevelsScreen(
             viewModel.onLevelSelected(level)
             onOpenLevel(level)
         },
+        banner = { LevelsBannerSlot(allowed = bannerAllowed) },
     )
 }
 
@@ -99,8 +102,11 @@ fun LevelsContent(
     state: LevelsUiState?,
     onOpenSettings: () -> Unit,
     onOpenLevel: (Int) -> Unit,
+    /** The banner slot, in the bottom bar so the list ends exactly where the slot begins. */
+    banner: @Composable () -> Unit = {},
 ) {
     Scaffold(
+        bottomBar = banner,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.levels_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },

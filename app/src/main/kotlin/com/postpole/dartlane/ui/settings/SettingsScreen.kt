@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +46,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.BuildConfig
 import com.postpole.dartlane.R
+import com.postpole.dartlane.billing.BillingMessage
 import com.postpole.dartlane.data.ThemeMode
+import com.postpole.dartlane.ui.pro.findActivity
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +58,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val isPro by viewModel.isPro.collectAsStateWithLifecycle()
+    val entitlements by viewModel.entitlements.collectAsStateWithLifecycle()
+    val removeAdsPrice by viewModel.removeAdsPrice.collectAsStateWithLifecycle()
+    val removeAdsUnavailable by viewModel.removeAdsUnavailable.collectAsStateWithLifecycle()
+    val privacyOptionsRequired by viewModel.privacyOptionsRequired.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -78,6 +85,18 @@ fun SettingsScreen(
     val messages = rememberEventMessages()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { snackbarHostState.showSnackbar(messages(it)) }
+    }
+    val purchaseError = stringResource(R.string.pro_error_purchase)
+    val launchError = stringResource(R.string.pro_error_launch)
+    LaunchedEffect(viewModel) {
+        viewModel.billingMessages.collect {
+            snackbarHostState.showSnackbar(
+                when (it) {
+                    BillingMessage.PURCHASE_ERROR -> purchaseError
+                    BillingMessage.LAUNCH_FAILED -> launchError
+                },
+            )
+        }
     }
 
     Scaffold(
@@ -137,22 +156,27 @@ fun SettingsScreen(
                 supportingContent = { Text(stringResource(R.string.backup_import_json_hint)) },
                 modifier = Modifier.clickable { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) },
             )
-            HorizontalDivider()
-
-            SectionHeader(R.string.settings_section_pro)
-            if (isPro) {
-                ListItem(headlineContent = { Text(stringResource(R.string.pro_active)) })
-            } else {
+            if (privacyOptionsRequired) {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.upgrade_to_pro)) },
-                    modifier = Modifier.clickable(onClick = onOpenPro),
+                    headlineContent = { Text(stringResource(R.string.settings_privacy_options)) },
+                    supportingContent = { Text(stringResource(R.string.settings_privacy_options_hint)) },
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .clickable { context.findActivity()?.let(viewModel::openPrivacyOptions) },
                 )
             }
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.pro_restore)) },
-                modifier = Modifier.clickable(onClick = viewModel::restore),
-            )
             HorizontalDivider()
+
+            PurchasesSection(
+                adsHidden = entitlements.adsHidden,
+                isPro = isPro,
+                removeAdsPrice = removeAdsPrice,
+                removeAdsUnavailable = removeAdsUnavailable,
+                onBuyRemoveAds = { context.findActivity()?.let(viewModel::buyRemoveAds) },
+                onRemoveAdsShown = viewModel::onRemoveAdsShown,
+                onOpenPro = onOpenPro,
+                onRestore = viewModel::restore,
+            )
 
             SectionHeader(R.string.settings_section_about)
             ListItem(

@@ -57,6 +57,23 @@ class HintAllowanceTest {
         assertEquals(0, a.remainingToday.first())
     }
 
+    @Test fun grantOne_addsExactlyOneHintForToday_andNotForTomorrow() = runBlocking {
+        val clock = TestClock(at("2026-12-10T10:00:00Z"))
+        val a = allowance(clock, Config(3))
+        repeat(3) { a.consume() }
+        assertFalse(a.consume())
+        a.grantOne()
+        assertEquals(1, a.remainingToday.first())
+        assertTrue(a.consume())
+        assertFalse(a.consume())
+        // The next local day starts from the plain allowance again, with no leftover bonus.
+        clock.instant = at("2026-12-10T23:00:00Z")
+        assertEquals(3, a.remainingToday.first())
+        // A grant on a fresh day (nothing used yet) is still exactly one extra.
+        a.grantOne()
+        assertEquals(4, a.remainingToday.first())
+    }
+
     @Test fun refillsAtLocalMidnight() = runBlocking {
         val clock = TestClock(at("2026-12-10T10:00:00Z"))
         val a = allowance(clock, Config(3))

@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.postpole.dartlane.ads.ConsentManager
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.data.ThemeMode
 import com.postpole.dartlane.ui.AppNavHost
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     @Inject lateinit var analytics: Analytics
+    @Inject lateinit var consent: ConsentManager
 
     private lateinit var update: InAppUpdate
 
@@ -63,6 +65,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Only the first resume of the process does anything: consent, then (if allowed) the SDK.
+        consent.onActivityResumed(this)
     }
 
     override fun onDestroy() {

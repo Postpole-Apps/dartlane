@@ -64,6 +64,22 @@ android {
         // One-time in-app product id for the Pro unlock. Override with -PproProductId=... if needed.
         val proProductId = providers.gradleProperty("proProductId").getOrElse("lifetime_full_access")
         buildConfigField("String", "PRO_PRODUCT_ID", "\"$proProductId\"")
+        buildConfigField(
+            "String",
+            "REMOVE_ADS_PRODUCT_ID",
+            "\"${providers.gradleProperty("removeAdsProductId").getOrElse("remove_ads")}\"",
+        )
+
+        // AdMob. Dartlane has no AdMob app yet, so Google's public test IDs are the fallback.
+        manifestPlaceholders["admobAppId"] =
+            providers.gradleProperty("admobAppId").getOrElse("ca-app-pub-3940256099942544~3347511713")
+
+        // Debug only: -PUMP_DEBUG_GEOGRAPHY=EEA makes the consent form behave as in the EEA.
+        buildConfigField(
+            "String",
+            "UMP_DEBUG_GEOGRAPHY",
+            "\"${providers.gradleProperty("UMP_DEBUG_GEOGRAPHY").getOrElse("")}\"",
+        )
     }
 
     signingConfigs {
@@ -78,7 +94,29 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Debug builds always use Google's test ad units.
+            buildConfigField("String", "AD_UNIT_BANNER_LEVELS", "\"ca-app-pub-3940256099942544/9214589741\"")
+            buildConfigField("String", "AD_UNIT_INTERSTITIAL_CLEARED", "\"ca-app-pub-3940256099942544/1033173712\"")
+            buildConfigField("String", "AD_UNIT_REWARDED_HINT", "\"ca-app-pub-3940256099942544/5224354917\"")
+        }
         release {
+            // Release reads -PadUnit...; without them the test units are used (no production IDs here).
+            buildConfigField(
+                "String",
+                "AD_UNIT_BANNER_LEVELS",
+                "\"${providers.gradleProperty("adUnitBannerLevels").getOrElse("ca-app-pub-3940256099942544/9214589741")}\"",
+            )
+            buildConfigField(
+                "String",
+                "AD_UNIT_INTERSTITIAL_CLEARED",
+                "\"${providers.gradleProperty("adUnitInterstitialCleared").getOrElse("ca-app-pub-3940256099942544/1033173712")}\"",
+            )
+            buildConfigField(
+                "String",
+                "AD_UNIT_REWARDED_HINT",
+                "\"${providers.gradleProperty("adUnitRewardedHint").getOrElse("ca-app-pub-3940256099942544/5224354917")}\"",
+            )
             if (signingComplete) signingConfig = signingConfigs.getByName("release")
             // Native symbols for Crashlytics / Play Console (no-op when the app has no native code).
             ndk.debugSymbolLevel = "FULL"
@@ -154,6 +192,9 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.crashlytics)
+    implementation(libs.firebase.config)
+    implementation(libs.play.services.ads)
+    implementation(libs.ump)
     implementation(libs.play.review)
     implementation(libs.play.app.update)
     debugImplementation(libs.androidx.compose.ui.tooling)

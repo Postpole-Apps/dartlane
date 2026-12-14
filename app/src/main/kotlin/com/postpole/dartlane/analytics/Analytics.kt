@@ -17,6 +17,13 @@ object AnalyticsEvents {
     const val LEVEL_RESTART = "level_restart"
     const val HINT_USED = "hint_used"
     const val HINTS_OUT = "hints_out"
+    const val REMOVE_ADS_VIEW = "remove_ads_view"
+    const val ADS_CONSENT_RESULT = "ads_consent_result"
+}
+
+object AnalyticsUserProperties {
+    /** `free`, `remove_ads` or `pro`; pro wins. */
+    const val ENTITLEMENT = "entitlement"
 }
 
 object AnalyticsParams {
@@ -33,6 +40,11 @@ object AnalyticsParams {
     const val SOURCE = "source"
     const val SOURCE_FREE = "free"
     const val SOURCE_INTRO = "intro"
+    const val SOURCE_REWARDED = "rewarded"
+    const val PRODUCT = "product"
+    const val PRODUCT_PRO = "pro"
+    const val PRODUCT_REMOVE_ADS = "remove_ads"
+    const val STATUS = "status"
     const val YES = "yes"
     const val NO = "no"
 }

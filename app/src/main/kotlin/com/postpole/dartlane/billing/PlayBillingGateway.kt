@@ -2,6 +2,7 @@ package com.postpole.dartlane.billing
 
 import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
@@ -17,15 +18,16 @@ import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.acknowledgePurchase
 import com.android.billingclient.api.QueryProductDetailsResult
 import com.android.billingclient.api.queryPurchasesAsync
-import com.postpole.dartlane.BuildConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class PlayBillingGateway(
     context: Context,
-    private val productId: String = BuildConfig.PRO_PRODUCT_ID,
+    private val productIds: List<String> = ProductIds.ALL,
 ) : BillingGateway {
 
     private val _updates = MutableSharedFlow<PurchaseUpdate>(extraBufferCapacity = 16)
@@ -36,8 +38,14 @@ class PlayBillingGateway(
 
     private class LaunchableProduct(val details: ProductDetails, val offerToken: String)
 
+    private class Loaded(val result: ProductResult, val launchable: LaunchableProduct?)
+
+    private val loadLock = Mutex()
+    private val loaded = HashMap<String, Loaded>()
+    private var loadedAtMs = Long.MIN_VALUE
+
     @Volatile
-    private var launchable: LaunchableProduct? = null
+    private var launchable: Map<String, LaunchableProduct> = emptyMap()
 
     private val client: BillingClient = BillingClient.newBuilder(context.applicationContext)
         .setListener(
@@ -47,7 +55,7 @@ class PlayBillingGateway(
                         BillingClient.BillingResponseCode.OK ->
                             PurchaseUpdate.Purchases(
                                 purchases.orEmpty()
-                                    .filter { productId in it.products }
+                                    .filter { p -> p.products.any { it in productIds } }
                                     .map { it.toOwned() },
                             )
                         BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> PurchaseUpdate.AlreadyOwned
@@ -79,15 +87,27 @@ class PlayBillingGateway(
         return done.await()
     }
 
-    override suspend fun queryProduct(): ProductResult {
+    /**
+     * All our products are queried in one request; a second call shortly after (the repository asks
+     * for each product in turn) reuses that answer.
+     */
+    override suspend fun queryProduct(productId: String): ProductResult = loadLock.withLock {
+        val now = SystemClock.elapsedRealtime()
+        val fresh = loadedAtMs != Long.MIN_VALUE && now - loadedAtMs < REUSE_WINDOW_MS && productId in loaded
+        if (!fresh) loadAll()
+        loaded[productId]?.result ?: ProductResult.Failed
+    }
+
+    private suspend fun loadAll() {
+        loaded.clear()
         val params = QueryProductDetailsParams.newBuilder()
             .setProductList(
-                listOf(
+                productIds.map {
                     QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(productId)
+                        .setProductId(it)
                         .setProductType(BillingClient.ProductType.INAPP)
-                        .build(),
-                ),
+                        .build()
+                },
             )
             .build()
         // The ktx wrapper drops unfetchedProductList, so use the callback API to see status codes.
@@ -96,30 +116,40 @@ class PlayBillingGateway(
             done.complete(billingResult to queryResult)
         }
         val (billingResult, result) = done.await()
+        loadedAtMs = SystemClock.elapsedRealtime()
         if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
             Log.w(TAG, "queryProductDetails failed: ${billingResult.responseCode}")
-            return ProductResult.Failed
+            productIds.forEach { loaded[it] = Loaded(ProductResult.Failed, null) }
+            return
         }
         result.unfetchedProductList.forEach {
             Log.w(TAG, "Product ${it.productId} not fetched, status code ${it.statusCode}")
         }
-        val details = result.productDetailsList.firstOrNull()
-        val offers = details?.oneTimePurchaseOfferDetailsList.orEmpty()
-            .mapNotNull { o -> o.offerToken?.takeIf { it.isNotEmpty() }?.let { o to it } }
-        // The legacy single-offer getter returns the legacy-compatible purchase option; prefer it.
-        @Suppress("DEPRECATION")
-        val legacyToken = details?.oneTimePurchaseOfferDetails?.offerToken
-        val chosen = offers.firstOrNull { it.second == legacyToken } ?: offers.firstOrNull()
-        if (details == null || chosen == null) {
-            launchable = null
-            return ProductResult.Unavailable
+        val usable = HashMap<String, LaunchableProduct>()
+        productIds.forEach { id ->
+            val details = result.productDetailsList.firstOrNull { it.productId == id }
+            val offers = details?.oneTimePurchaseOfferDetailsList.orEmpty()
+                .mapNotNull { o -> o.offerToken?.takeIf { it.isNotEmpty() }?.let { o to it } }
+            // The legacy single-offer getter returns the legacy-compatible purchase option; prefer it.
+            @Suppress("DEPRECATION")
+            val legacyToken = details?.oneTimePurchaseOfferDetails?.offerToken
+            val chosen = offers.firstOrNull { it.second == legacyToken } ?: offers.firstOrNull()
+            if (details == null || chosen == null) {
+                loaded[id] = Loaded(ProductResult.Unavailable, null)
+            } else {
+                val product = LaunchableProduct(details, chosen.second)
+                usable[id] = product
+                loaded[id] = Loaded(
+                    ProductResult.Loaded(
+                        formattedPrice = chosen.first.formattedPrice,
+                        priceMicros = chosen.first.priceAmountMicros,
+                        currencyCode = chosen.first.priceCurrencyCode,
+                    ),
+                    product,
+                )
+            }
         }
-        launchable = LaunchableProduct(details, chosen.second)
-        return ProductResult.Loaded(
-            formattedPrice = chosen.first.formattedPrice,
-            priceMicros = chosen.first.priceAmountMicros,
-            currencyCode = chosen.first.priceCurrencyCode,
-        )
+        launchable = usable
     }
 
     override suspend fun queryPurchases(): List<OwnedPurchase>? {
@@ -128,12 +158,12 @@ class PlayBillingGateway(
         )
         if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) return null
         return result.purchasesList
-            .filter { productId in it.products }
+            .filter { p -> p.products.any { it in productIds } }
             .map { it.toOwned() }
     }
 
-    override fun launchPurchase(activity: Activity): Boolean {
-        val product = launchable ?: return false
+    override fun launchPurchase(activity: Activity, productId: String): Boolean {
+        val product = launchable[productId] ?: return false
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(
                 listOf(
@@ -157,6 +187,7 @@ class PlayBillingGateway(
 
     private companion object {
         const val TAG = "PlayBillingGateway"
+        const val REUSE_WINDOW_MS = 5_000L
     }
 
     private fun Purchase.toOwned() = OwnedPurchase(
@@ -167,5 +198,6 @@ class PlayBillingGateway(
             else -> PurchaseStatus.UNSPECIFIED
         },
         acknowledged = isAcknowledged,
+        productIds = products.filter { it in productIds },
     )
 }
