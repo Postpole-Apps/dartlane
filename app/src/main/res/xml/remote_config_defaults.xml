@@ -16,4 +16,7 @@
     <entry><key>dl_interstitial_min_level</key><value>10</value></entry>
     <entry><key>dl_interstitial_every_levels</key><value>3</value></entry>
     <entry><key>dl_free_hints_per_day</key><value>3</value></entry>
+    <entry><key>pro_auto_prompt_enabled</key><value>true</value></entry>
+    <entry><key>pro_auto_prompt_min_session</key><value>3</value></entry>
+    <entry><key>dl_auto_clears_threshold</key><value>30</value></entry>
 </defaultsMap>

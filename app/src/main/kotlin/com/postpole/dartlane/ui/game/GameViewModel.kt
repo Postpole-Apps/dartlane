@@ -7,7 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
+import com.postpole.dartlane.ads.NoProPromptSignals
+import com.postpole.dartlane.ads.ProPromptSignals
 import com.postpole.dartlane.ads.NoRewardedHints
+import com.postpole.dartlane.engine.LevelCatalog
 import com.postpole.dartlane.ads.RewardedHints
 import com.postpole.dartlane.data.GameProgress
 import com.postpole.dartlane.data.GameSettings
@@ -88,6 +91,7 @@ class GameViewModel @Inject constructor(
     private val hintBudget: HintBudget,
     private val settings: GameSettings,
     private val rewarded: RewardedHints = NoRewardedHints,
+    private val prompts: ProPromptSignals = NoProPromptSignals,
 ) : ViewModel() {
     val level: Int = (savedStateHandle.get<Int>("level") ?: 1).coerceIn(1, MAX_LEVEL)
 
@@ -414,8 +418,30 @@ class GameViewModel @Inject constructor(
             cleared = true
             if (!replay && level >= REVIEW_FROM_LEVEL && review.recordPositiveAction()) reviewRequested = true
             publish()
+            if (!replay) reportFirstClear()
             hooks.onLevelCleared(level, firstClear = !replay)
         }
+    }
+
+    /** Tells the Pro prompts about a first clear and a finished chapter. They only record; nothing shows here. */
+    private suspend fun reportFirstClear() {
+        try {
+            val main = progress.clearedLevels(Track.MAIN)
+            val total = main.size + progress.clearedLevels(Track.EXPERT).size
+            prompts.onFirstClear(total)
+            if (track == Track.MAIN) {
+                val chapter = LevelCatalog.chapterOf(level)
+                if (LevelCatalog.levelsIn(chapter).all { it in main }) prompts.onChapterComplete(chapter)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            analytics.recordNonFatal(e)
+        }
+    }
+
+    override fun onCleared() {
+        prompts.onGameLeft()
     }
 
     private fun publish() {

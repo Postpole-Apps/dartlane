@@ -131,6 +131,49 @@ class GameEventsTest {
         assertEquals(mapOf("level_band" to "11_50", "clean" to "no", "replay" to "no"), events[2].params)
     }
 
+    private class RecordingSignals : com.postpole.dartlane.ads.ProPromptSignals {
+        val firstClears = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val chapters = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val left = java.util.concurrent.atomic.AtomicInteger(0)
+        override suspend fun onFirstClear(totalFirstClears: Int) {
+            firstClears += totalFirstClears
+        }
+        override suspend fun onChapterComplete(chapter: Int) {
+            chapters += chapter
+        }
+        override suspend fun onHardGateShown() = Unit
+        override fun onGameLeft() {
+            left.incrementAndGet()
+        }
+    }
+
+    @Test fun firstClearAndChapterComplete_goToThePromptsAndAreNeverLogged() = runTest(dispatcher) {
+        val analytics = RecordingAnalytics()
+        val signals = RecordingSignals()
+        val inner = FakeProgress()
+        val progress = object : com.postpole.dartlane.data.GameProgress by inner {
+            override suspend fun clearedLevels(track: com.postpole.dartlane.engine.Track): Set<Int> =
+                if (track == com.postpole.dartlane.engine.Track.MAIN) (1..50).toSet() else setOf(1, 2)
+        }
+        val vm = newGameViewModel(level = 12, progress = progress, analytics = analytics, prompts = signals)
+        advanceUntilIdle()
+        CHAIN_SOLUTION.forEach { vm.onTap(it) }
+        advanceUntilIdle()
+
+        // Main + Expert first clears (50 + 2) and the finished chapter 1 reach the prompts only.
+        assertEquals(listOf(52), signals.firstClears.toList())
+        assertEquals(listOf(1), signals.chapters.toList())
+        assertEnumsOnly(analytics.events.toList())
+        assertTrue(analytics.events.none { it.name.startsWith("pro_prompt") })
+
+        // A replay is not a first clear.
+        val replay = newGameViewModel(level = 7, progress = FakeProgress(alreadyCleared = setOf(7)), prompts = signals)
+        advanceUntilIdle()
+        listOf(3, 2, 1, 4).forEach { replay.onTap(it) }
+        advanceUntilIdle()
+        assertEquals(1, signals.firstClears.size)
+    }
+
     @Test fun cleanReplayAndResumedAreReportedAsYes() = runTest(dispatcher) {
         val analytics = RecordingAnalytics()
         val progress = FakeProgress(alreadyCleared = setOf(7))

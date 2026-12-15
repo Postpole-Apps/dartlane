@@ -164,6 +164,7 @@ fun newGameViewModel(
     source: LevelSource = FixedBoardSource(),
     rewarded: com.postpole.dartlane.ads.RewardedHints = com.postpole.dartlane.ads.NoRewardedHints,
     track: Track = Track.MAIN,
+    prompts: com.postpole.dartlane.ads.ProPromptSignals = com.postpole.dartlane.ads.NoProPromptSignals,
 ) = GameViewModel(
     SavedStateHandle(mapOf("level" to level, "track" to track.code)),
     LevelRepository(source, Dispatchers.Unconfined),
@@ -174,6 +175,7 @@ fun newGameViewModel(
     hintBudget,
     settings,
     rewarded,
+    prompts,
 )
 
 /** CHAIN: tapping 1 bumps against 2; then 3, 2, 1, 4 clear the board. */

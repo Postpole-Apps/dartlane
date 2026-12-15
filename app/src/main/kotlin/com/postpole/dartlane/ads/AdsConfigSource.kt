@@ -29,6 +29,9 @@ object ConfigKeys {
     const val INTERSTITIAL_MIN_LEVEL = "dl_interstitial_min_level"
     const val INTERSTITIAL_EVERY_LEVELS = "dl_interstitial_every_levels"
     const val FREE_HINTS_PER_DAY = "dl_free_hints_per_day"
+    const val PRO_AUTO_PROMPT_ENABLED = "pro_auto_prompt_enabled"
+    const val PRO_AUTO_PROMPT_MIN_SESSION = "pro_auto_prompt_min_session"
+    const val AUTO_CLEARS_THRESHOLD = "dl_auto_clears_threshold"
 }
 
 /**
@@ -56,6 +59,8 @@ data class AdsConfig(
     val interstitialMinLevel: Int = 10,
     val interstitialEveryLevels: Int = 3,
     val freeHintsPerDay: Int = 3,
+    /** The automatic Pro prompt settings, already clamped. */
+    val proPrompt: ProPromptConfig = ProPromptConfig(),
 ) {
     companion object {
         const val RATING_G = "G"
@@ -96,6 +101,7 @@ data class AdsConfig(
                     d.freeHintsPerDay,
                     HintConfig.MIN_FREE_PER_DAY..HintConfig.MAX_FREE_PER_DAY,
                 ),
+                proPrompt = ProPromptConfig.from(raw),
             )
         }
     }

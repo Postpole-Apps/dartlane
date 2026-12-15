@@ -11,6 +11,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.postpole.dartlane.ads.AdsConfigSource
 import com.postpole.dartlane.ads.AdsController
 import com.postpole.dartlane.ads.InterstitialController
+import com.postpole.dartlane.ads.ProPromptCoordinator
 import com.postpole.dartlane.ads.RewardedHintController
 import com.postpole.dartlane.ads.SessionTracker
 import com.postpole.dartlane.analytics.Analytics
@@ -34,6 +35,7 @@ class DartlaneApp : Application() {
     @Inject lateinit var interstitial: InterstitialController
     @Inject lateinit var rewarded: RewardedHintController
     @Inject lateinit var adsConfig: AdsConfigSource
+    @Inject lateinit var proPrompts: ProPromptCoordinator
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +45,7 @@ class DartlaneApp : Application() {
         val main = safeScope(analytics, Dispatchers.Main.immediate)
         interstitial.start(main)
         rewarded.start(main)
+        proPrompts.start()
         adsConfig.refresh()
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {

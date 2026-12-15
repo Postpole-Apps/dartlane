@@ -4,6 +4,8 @@ import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.postpole.dartlane.ads.NoProPromptSignals
+import com.postpole.dartlane.ads.ProPromptSignals
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
@@ -42,6 +44,7 @@ class ProViewModel @Inject constructor(
     private val billing: BillingRepository,
     private val analytics: Analytics,
     savedStateHandle: SavedStateHandle,
+    private val prompts: ProPromptSignals = NoProPromptSignals,
 ) : ViewModel() {
     /** Where the screen was opened from; logged on `pro_screen_view`, `purchase_started` and `purchase`. */
     val trigger: String = ProTrigger.sanitize(savedStateHandle.get<String>(ProTrigger.ARG))
@@ -57,6 +60,10 @@ class ProViewModel @Inject constructor(
 
     init {
         analytics.logEvent(AnalyticsEvents.PRO_SCREEN_VIEW, mapOf(AnalyticsParams.TRIGGER to trigger))
+        // A hard gate is not an automatic prompt, but it keeps the automatic ones quiet for 48 h.
+        if (trigger == ProTrigger.THEME_LOCKED || trigger == ProTrigger.EXPERT_LOCKED) {
+            viewModelScope.launch { prompts.onHardGateShown() }
+        }
     }
 
     fun buy(activity: Activity) {

@@ -78,6 +78,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.R
+import com.postpole.dartlane.ads.ActivePrompt
+import com.postpole.dartlane.ads.DismissMethod
+import com.postpole.dartlane.ads.PromptSurface
+import com.postpole.dartlane.ui.pro.ProPromptSheet
+import com.postpole.dartlane.ui.pro.ProPromptViewModel
 import com.postpole.dartlane.engine.Dart
 import com.postpole.dartlane.engine.Dir
 import com.postpole.dartlane.review.launchInAppReview
@@ -98,8 +103,13 @@ fun GameScreen(
     level: Int,
     onBack: () -> Unit,
     onNext: (Int) -> Unit,
+    onOpenPro: (String) -> Unit = {},
     viewModel: GameViewModel = hiltViewModel(),
+    promptViewModel: ProPromptViewModel = hiltViewModel(),
 ) {
+    val sheet by promptViewModel.sheet.collectAsStateWithLifecycle()
+    val promptPrice by promptViewModel.price.collectAsStateWithLifecycle()
+    DisposableEffect(promptViewModel) { onDispose { promptViewModel.onHidden(PromptSurface.SHEET) } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
     val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
@@ -162,16 +172,40 @@ fun GameScreen(
         onNext = {
             scope.launch {
                 context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
-                onNext(level + 1)
+                // The Pro button on the sheet opens Pro; the player stays on the cleared card.
+                if (!promptViewModel.consumeCta()) onNext(level + 1)
             }
         },
         onLevels = {
             scope.launch {
                 context.findActivity()?.let { hooks.beforeLeavingCleared(it, level) }
-                onBack()
+                if (!promptViewModel.consumeCta()) onBack()
             }
         },
+        promptSheet = {
+            ProPromptSheetHost(
+                prompt = sheet,
+                threshold = promptViewModel.threshold,
+                price = promptPrice,
+                onCta = { promptViewModel.onCta()?.let(onOpenPro) },
+                onDismiss = promptViewModel::onDismissed,
+            )
+        },
     )
+}
+
+/** Draws the automatic Pro sheet over the cleared card while a sheet prompt is active; nothing otherwise. */
+@Composable
+fun ProPromptSheetHost(
+    prompt: ActivePrompt?,
+    threshold: Int,
+    price: String?,
+    onCta: () -> Unit,
+    onDismiss: (DismissMethod) -> Unit,
+) {
+    if (prompt?.surface == PromptSurface.SHEET) {
+        ProPromptSheet(threshold = threshold, price = price, onCta = onCta, onDismiss = onDismiss)
+    }
 }
 
 /** Stateless game screen. A null [state] means the board is still loading. */
@@ -197,6 +231,8 @@ fun GameContent(
     onReplay: () -> Unit = {},
     rewardedAvailable: Boolean = false,
     onWatchRewarded: () -> Unit = {},
+    /** The automatic Pro sheet, drawn over the cleared card only (it is never shown mid-board). */
+    promptSheet: @Composable () -> Unit = {},
 ) {
     var confirmRestart by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -270,6 +306,7 @@ fun GameContent(
             onWatchRewarded = onWatchRewarded,
         )
     }
+    promptSheet()
     if (confirmRestart) {
         AlertDialog(
             onDismissRequest = { confirmRestart = false },

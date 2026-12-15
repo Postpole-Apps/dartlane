@@ -168,7 +168,7 @@ fun ProContent(
 }
 
 @Composable
-private fun BenefitRow(text: Int, icon: ImageVector? = null, painterIcon: Int? = null) {
+internal fun BenefitRow(text: Int, icon: ImageVector? = null, painterIcon: Int? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,

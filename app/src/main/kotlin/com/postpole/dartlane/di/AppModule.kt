@@ -30,6 +30,11 @@ import com.postpole.dartlane.ads.AdsStore
 import com.postpole.dartlane.ads.ConsentManager
 import com.postpole.dartlane.ads.GoogleAdsSdk
 import com.postpole.dartlane.ads.InterstitialController
+import com.postpole.dartlane.ads.ProPromptCoordinator
+import com.postpole.dartlane.ads.ProPromptPolicy
+import com.postpole.dartlane.ads.ProPromptSignals
+import com.postpole.dartlane.ads.ProPromptStore
+import com.postpole.dartlane.billing.ProductIds
 import com.postpole.dartlane.ads.RemoteHintConfig
 import com.postpole.dartlane.ads.RewardedHintController
 import com.postpole.dartlane.ads.RewardedHints
@@ -79,8 +84,36 @@ object AppModule {
     fun provideGameProgress(progress: ProgressRepository): GameProgress = progress
 
     @Provides
-    fun provideLevelFlowHooks(interstitial: InterstitialController): LevelFlowHooks =
-        AdsLevelFlowHooks(interstitial)
+    fun provideLevelFlowHooks(interstitial: InterstitialController, prompts: ProPromptCoordinator): LevelFlowHooks =
+        AdsLevelFlowHooks(interstitial, prompts)
+
+    @Provides
+    @Singleton
+    fun provideProPromptStore(dataStore: DataStore<Preferences>): ProPromptStore = ProPromptStore(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideProPromptCoordinator(
+        store: ProPromptStore,
+        sessions: SessionTracker,
+        source: AdsConfigSource,
+        billing: BillingRepository,
+        clock: Clock,
+        analytics: Analytics,
+    ): ProPromptCoordinator = ProPromptCoordinator(
+        store = store,
+        sessions = sessions,
+        configSource = source,
+        entitlements = billing.entitlements,
+        price = billing.price(ProductIds.PRO),
+        policy = ProPromptPolicy(),
+        clock = clock,
+        analytics = analytics,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    @Provides
+    fun provideProPromptSignals(coordinator: ProPromptCoordinator): ProPromptSignals = coordinator
 
     @Provides
     fun provideLevelResultDao(db: AppDatabase): LevelResultDao = db.levelResultDao()
