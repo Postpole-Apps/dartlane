@@ -60,6 +60,14 @@ class BillingRepository(
     val isPro: StateFlow<Boolean> = entitlements.map { it.isPro }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
+    /**
+     * Like [isPro], but null until the stored entitlement has been read, so a gate can tell
+     * "not Pro" from "not known yet". Read-only view of the same stored flags.
+     */
+    val isProOrUnknown: StateFlow<Boolean?> = dataStore.data
+        .map { (it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false) as Boolean? }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
     private val prices = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** Localized price (`ProductDetails.formattedPrice` only) of [productId], null until loaded. */

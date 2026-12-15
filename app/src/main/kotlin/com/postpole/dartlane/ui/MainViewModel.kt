@@ -35,6 +35,9 @@ class MainViewModel @Inject constructor(
         combine(settings.themeMode, settings.dynamicColor, boardThemes.effective, ::ThemeState)
             .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeState())
 
+    /** Pro ownership for route gates; null until it has been read. */
+    val isPro: StateFlow<Boolean?> = billing.isProOrUnknown
+
     /** Plain screen views. The Pro screen logs its own `pro_screen_view`, because it carries the trigger. */
     fun onScreen(route: String) {
         analytics.logScreenView(route)

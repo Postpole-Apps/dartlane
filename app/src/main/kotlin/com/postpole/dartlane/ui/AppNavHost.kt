@@ -2,10 +2,13 @@ package com.postpole.dartlane.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.postpole.dartlane.billing.ProCatalog
@@ -44,8 +47,31 @@ fun AppNavHost(
         SettingsScreen(onBack = onBack, onOpenPro = onOpenPro)
     },
     proEnabled: Boolean = ProCatalog.ENABLED,
+    /** Billing-backed Pro ownership; null while it is not known yet (Expert is not re-locked then). */
+    isPro: Boolean? = true,
+    startRoute: String = Routes.LEVELS,
+    expertLevelsScreen: @Composable (onBack: () -> Unit, onOpenLevel: (Int) -> Unit) -> Unit = { onBack, onLevel ->
+        ExpertLevelsScreen(onBack = onBack, onOpenLevel = onLevel)
+    },
+    gameScreen: @Composable (level: Int, onBack: () -> Unit, onNext: (Int) -> Unit) -> Unit = { level, onBack, onNext ->
+        GameScreen(level = level, onBack = onBack, onNext = onNext)
+    },
 ) {
     val navController = rememberNavController()
+    // Expert needs Pro. When Pro is gone (refund, restore, reconcile) or the back stack is restored
+    // onto an Expert route without Pro, leave Expert. Only navigation is reset; all Expert data stays.
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val route = currentEntry?.destination?.route
+    val onExpertRoute = route == Routes.EXPERT_LEVELS ||
+        (route == Routes.GAME && Track.fromCode(currentEntry?.arguments?.getString("track")) == Track.EXPERT)
+    val expertLocked = isPro == false
+    LaunchedEffect(expertLocked, onExpertRoute) {
+        if (expertLocked && onExpertRoute) {
+            navController.navigate(Routes.LEVELS) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            }
+        }
+    }
     DisposableEffect(navController) {
         val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
             destination.route?.let(onScreen)
@@ -57,7 +83,7 @@ fun AppNavHost(
     val openPro: (String) -> Unit = { trigger ->
         if (proEnabled) navController.navigate(Routes.pro(ProTrigger.sanitize(trigger)))
     }
-    NavHost(navController = navController, startDestination = Routes.LEVELS) {
+    NavHost(navController = navController, startDestination = startRoute) {
         composable(Routes.LEVELS) {
             levelsScreen(
                 { navController.navigate(Routes.SETTINGS) },
@@ -67,10 +93,12 @@ fun AppNavHost(
             )
         }
         composable(Routes.EXPERT_LEVELS) {
-            ExpertLevelsScreen(
-                onBack = { navController.popBackStack() },
-                onOpenLevel = { level -> navController.navigate(Routes.game(Track.EXPERT, level)) },
-            )
+            if (!expertLocked) {
+                expertLevelsScreen(
+                    { navController.popBackStack() },
+                    { level -> navController.navigate(Routes.game(Track.EXPERT, level)) },
+                )
+            }
         }
         composable(
             Routes.GAME,
@@ -80,15 +108,17 @@ fun AppNavHost(
             ),
         ) { entry ->
             val track = Track.fromCode(entry.arguments?.getString("track"))
-            GameScreen(
-                level = entry.arguments?.getInt("level") ?: 1,
-                onBack = { navController.popBackStack() },
-                onNext = { next ->
-                    navController.navigate(Routes.game(track, next)) {
-                        popUpTo(Routes.GAME) { inclusive = true }
-                    }
-                },
-            )
+            if (track != Track.EXPERT || !expertLocked) {
+                gameScreen(
+                    entry.arguments?.getInt("level") ?: 1,
+                    { navController.popBackStack() },
+                    { next ->
+                        navController.navigate(Routes.game(track, next)) {
+                            popUpTo(Routes.GAME) { inclusive = true }
+                        }
+                    },
+                )
+            }
         }
         composable(Routes.SETTINGS) {
             settingsScreen({ navController.popBackStack() }, openPro)
