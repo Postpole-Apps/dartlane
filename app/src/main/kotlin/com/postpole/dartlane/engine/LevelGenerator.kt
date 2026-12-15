@@ -7,20 +7,23 @@ const val GENERATOR_VERSION = 1
 
 private const val ATTEMPTS = 200
 private const val MAX_REJECTIONS = 400
+private const val EXPERT_SEED_OFFSET = 500_000_000L
 
 /**
  * Builds levels backwards: every dart is placed with a lane free of all earlier darts, so
  * removing darts in reverse placement order always works. Pure and seeded: same `n`, same board.
  */
 class LevelGenerator {
-    fun generate(n: Int): Board {
+    fun generate(n: Int, track: Track = Track.MAIN): Board {
         require(n in 1..MAX_LEVEL) { "level out of range: $n" }
-        if (n <= IntroLevels.COUNT) return IntroLevels.board(n)
-        val spec = LevelSpec.forLevel(n)
+        if (track == Track.MAIN && n <= IntroLevels.COUNT) return IntroLevels.board(n)
+        val expert = track == Track.EXPERT
+        val spec = if (expert) LevelSpec.expert(n) else LevelSpec.forLevel(n)
+        val seedBase = n.toLong() * 1_000_003L + if (expert) EXPERT_SEED_OFFSET else 0L
         var best: Board? = null
         var bestDepth = -1
         for (attempt in 0 until ATTEMPTS) {
-            val board = candidate(spec, SplitMix64(n.toLong() * 1_000_003L + attempt))
+            val board = candidate(spec, SplitMix64(seedBase + attempt))
             val depth = Solver.solve(board).depth
             if (depth >= spec.minDepth) return checked(board)
             if (depth > bestDepth) {

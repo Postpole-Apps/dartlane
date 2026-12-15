@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.postpole.dartlane.ui.theme.BoardTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -36,10 +37,24 @@ interface GameSettings {
     suspend fun markTipSeen(level: Int)
 }
 
+/** Where the chosen board colours are kept. The stored choice is never erased, even without Pro. */
+interface BoardThemeStore {
+    val boardTheme: Flow<BoardTheme>
+
+    suspend fun setBoardTheme(theme: BoardTheme)
+}
+
 @Singleton
 class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
-) : GameSettings {
+) : GameSettings, BoardThemeStore {
+    /** The stored board colours (`board_theme`), SLATE until chosen. */
+    override val boardTheme: Flow<BoardTheme> = dataStore.data.map { BoardTheme.fromName(it[BOARD_THEME]) }
+
+    override suspend fun setBoardTheme(theme: BoardTheme) {
+        dataStore.edit { it[BOARD_THEME] = theme.name }
+    }
+
     /** Whether to use Material You dynamic colours (Android 12+). */
     val dynamicColor: Flow<Boolean> = dataStore.data.map { it[DYNAMIC_COLOR] ?: false }
 
@@ -101,6 +116,7 @@ class SettingsRepository @Inject constructor(
         val TIP2_SEEN = booleanPreferencesKey("tip2_seen")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val BOARD_THEME = stringPreferencesKey("board_theme")
         val DEFAULT_CURRENCY = stringPreferencesKey("default_currency")
     }
 }

@@ -19,6 +19,9 @@ import com.postpole.dartlane.data.BackupRepository
 import com.postpole.dartlane.data.InvalidBackupException
 import com.postpole.dartlane.data.SettingsRepository
 import com.postpole.dartlane.data.ThemeMode
+import com.postpole.dartlane.ui.theme.BoardTheme
+import com.postpole.dartlane.ui.theme.BoardThemeController
+import com.postpole.dartlane.ui.theme.ThemeSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +84,25 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
     val dynamicColor: StateFlow<Boolean> = settings.dynamicColor
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val boardThemes = BoardThemeController(settings, billing.isPro)
+
+    /** The board colours in use; SLATE while a Pro theme is stored without Pro. */
+    val boardTheme: StateFlow<BoardTheme> = boardThemes.effective
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BoardTheme.SLATE)
+
+    private val _proRequests = Channel<String>(Channel.BUFFERED)
+
+    /** Triggers for opening the Pro screen (a locked swatch was tapped). */
+    val proRequests: Flow<String> = _proRequests.receiveAsFlow()
+
+    /** Saves [theme], or asks for the Pro screen (`theme_locked`) when it is a Pro theme and Pro isn't owned. */
+    fun selectBoardTheme(theme: BoardTheme) {
+        viewModelScope.launch {
+            val result = boardThemes.select(theme, billing.isPro.value)
+            if (result is ThemeSelection.Locked) _proRequests.trySend(result.trigger)
+        }
+    }
 
     val hapticsEnabled: StateFlow<Boolean> = settings.hapticsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)

@@ -3,6 +3,12 @@ package com.postpole.dartlane.engine
 /** Generation parameters for one level. [fill] is the share of cells covered by darts. */
 data class LevelSpec(val width: Int, val height: Int, val fill: Double, val minDepth: Int) {
     companion object {
+        /** The Expert track: every board is 6 x 9, 70% filled, with a solve depth of at least 10. */
+        fun expert(n: Int): LevelSpec {
+            require(n in 1..MAX_LEVEL) { "expert level out of range: $n" }
+            return LevelSpec(6, 9, 0.70, 10)
+        }
+
         fun forLevel(n: Int): LevelSpec {
             require(n >= 4) { "level $n has no spec; levels 1-3 are hand-made" }
             return when {

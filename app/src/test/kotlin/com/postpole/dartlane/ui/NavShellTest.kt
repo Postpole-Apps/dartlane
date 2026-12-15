@@ -30,7 +30,7 @@ class NavShellTest {
     private fun show() = rule.setContent {
         DartlaneTheme(darkTheme = false) {
             // The real Settings screen needs Hilt; a stand-in exercises the navigation wiring.
-            AppNavHost(levelsScreen = { onSettings, onLevel ->
+            AppNavHost(levelsScreen = { onSettings, onLevel, _, _ ->
                 // The real Levels screen needs Hilt; the stateless content shows the same UI.
                 LevelsContent(
                     state = LevelsUiState(currentLevel = 1, cleared = emptySet(), savedGameLevel = null),

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
@@ -28,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -63,18 +65,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.R
 import com.postpole.dartlane.ads.LevelsBannerSlot
 import com.postpole.dartlane.engine.LevelCatalog
+import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.ui.theme.NumberStyles
 import com.postpole.dartlane.ui.theme.Sizes
 import kotlinx.coroutines.flow.first
 
+/** Trigger logged when a free user taps the Expert card (a hard gate to the Pro screen). */
+const val TRIGGER_EXPERT_LOCKED = "expert_locked"
+
+/** The main Levels screen. A free user tapping the Expert card gets [onOpenPro] (`expert_locked`). */
 @Composable
 fun LevelsScreen(
     onOpenSettings: () -> Unit,
     onOpenLevel: (Int) -> Unit,
+    onOpenExpert: () -> Unit,
+    onOpenPro: (String) -> Unit,
     viewModel: LevelsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val bannerAllowed by viewModel.bannerAllowed.collectAsStateWithLifecycle()
+    val isPro by viewModel.isPro.collectAsStateWithLifecycle()
     LevelsContent(
         state = state,
         onOpenSettings = onOpenSettings,
@@ -83,8 +93,33 @@ fun LevelsScreen(
             onOpenLevel(level)
         },
         banner = { LevelsBannerSlot(allowed = bannerAllowed) },
+        expertCard = if (isPro) ExpertCardState.Open else ExpertCardState.Locked,
+        onExpertClick = { if (isPro) onOpenExpert() else onOpenPro(TRIGGER_EXPERT_LOCKED) },
     )
 }
+
+/** The Expert track's Levels screen (`levels/expert`): the same UI, titled Expert, with no banner. */
+@Composable
+fun ExpertLevelsScreen(
+    onBack: () -> Unit,
+    onOpenLevel: (Int) -> Unit,
+    viewModel: LevelsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.expertState.collectAsStateWithLifecycle()
+    LevelsContent(
+        state = state,
+        onOpenSettings = null,
+        onOpenLevel = { level ->
+            viewModel.onLevelSelected(level, Track.EXPERT)
+            onOpenLevel(level)
+        },
+        title = R.string.expert_title,
+        onBack = onBack,
+    )
+}
+
+/** How the Expert card on the main Levels screen looks and behaves. */
+enum class ExpertCardState { Locked, Open }
 
 private enum class TileState { Cleared, Current, Locked }
 
@@ -100,19 +135,34 @@ private fun tileDescriptionRes(tileState: TileState, clean: Boolean): Int = when
 @Composable
 fun LevelsContent(
     state: LevelsUiState?,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     onOpenLevel: (Int) -> Unit,
     /** The banner slot, in the bottom bar so the list ends exactly where the slot begins. */
     banner: @Composable () -> Unit = {},
+    title: Int = R.string.levels_title,
+    /** Shows a back arrow instead of the settings button (the Expert screen). */
+    onBack: (() -> Unit)? = null,
+    /** The Expert card under Continue; null hides it. */
+    expertCard: ExpertCardState? = null,
+    onExpertClick: () -> Unit = {},
 ) {
     Scaffold(
         bottomBar = banner,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.levels_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(stringResource(title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(Sizes.touchTargetMin)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    }
+                },
                 actions = {
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(Sizes.touchTargetMin)) {
-                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.cd_settings))
+                    if (onOpenSettings != null) {
+                        IconButton(onClick = onOpenSettings, modifier = Modifier.size(Sizes.touchTargetMin)) {
+                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.cd_settings))
+                        }
                     }
                 },
             )
@@ -123,20 +173,26 @@ fun LevelsContent(
                 Text(stringResource(R.string.levels_loading))
             }
         } else {
-            LevelsGrid(state, onOpenLevel, Modifier.padding(padding))
+            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-private fun LevelsGrid(state: LevelsUiState, onOpenLevel: (Int) -> Unit, modifier: Modifier) {
+private fun LevelsGrid(
+    state: LevelsUiState,
+    onOpenLevel: (Int) -> Unit,
+    expertCard: ExpertCardState?,
+    onExpertClick: () -> Unit,
+    modifier: Modifier,
+) {
     val lastChapter = LevelCatalog.chapterOf(state.currentLevel)
     val gridState = rememberLazyGridState()
     val tilePx = with(LocalDensity.current) { Sizes.levelTile.roundToPx() }
 
-    // Grid items before the current tile: the Continue card, then a header and tiles per chapter.
-    val currentIndex = remember(state.currentLevel) {
-        var index = 1
+    // Grid items before the current tile: the Continue card, the Expert card if shown, then a header and tiles per chapter.
+    val currentIndex = remember(state.currentLevel, expertCard) {
+        var index = if (expertCard != null) 2 else 1
         for (chapter in 1 until lastChapter) index += 1 + LevelCatalog.levelsIn(chapter).count()
         index + 1 + (state.currentLevel - LevelCatalog.levelsIn(lastChapter).first)
     }
@@ -155,6 +211,11 @@ private fun LevelsGrid(state: LevelsUiState, onOpenLevel: (Int) -> Unit, modifie
     ) {
         item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
             ContinueCard(state, onOpenLevel)
+        }
+        if (expertCard != null) {
+            item(key = "expert", span = { GridItemSpan(maxLineSpan) }) {
+                ExpertCard(locked = expertCard == ExpertCardState.Locked, onClick = onExpertClick)
+            }
         }
         for (chapter in 1..lastChapter) {
             val range = LevelCatalog.levelsIn(chapter)
@@ -192,6 +253,34 @@ private fun ContinueCard(state: LevelsUiState, onOpenLevel: (Int) -> Unit) {
             modifier = Modifier.padding(top = 12.dp).fillMaxWidth().height(Sizes.buttonHeight),
         ) {
             Text(stringResource(R.string.continue_play))
+        }
+    }
+}
+
+/** Opens the Expert track, or the Pro screen while it is locked (then a 24 dp lock shows at the end). */
+@Composable
+private fun ExpertCard(locked: Boolean, onClick: () -> Unit) {
+    OutlinedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.touchTargetMin),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.expert_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.expert_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (locked) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.cd_expert_locked),
+                    modifier = Modifier.padding(start = 12.dp).size(24.dp),
+                )
+            }
         }
     }
 }

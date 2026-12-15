@@ -48,8 +48,9 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            DartlaneTheme(darkTheme = dark, dynamicColor = theme.dynamicColor) {
-                AppNavHost(onScreen = viewModel::onScreen)
+            DartlaneTheme(darkTheme = dark, dynamicColor = theme.dynamicColor, boardTheme = theme.boardTheme) {
+                val isPro by viewModel.isPro.collectAsStateWithLifecycle()
+                AppNavHost(onScreen = viewModel::onScreen, isPro = isPro)
                 if (updateReady && !dismissed) {
                     AlertDialog(
                         onDismissRequest = { dismissed = true },

@@ -41,6 +41,10 @@ object AnalyticsParams {
     const val SOURCE_FREE = "free"
     const val SOURCE_INTRO = "intro"
     const val SOURCE_REWARDED = "rewarded"
+    /** Where the Pro screen was opened from: `settings`, `theme_locked`, `expert_locked` (an enum, never free text). */
+    const val TRIGGER = "trigger"
+    /** Logged as `expert` for Expert-track levels only. */
+    const val TRACK = "track"
     const val PRODUCT = "product"
     const val PRODUCT_PRO = "pro"
     const val PRODUCT_REMOVE_ADS = "remove_ads"
