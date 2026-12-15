@@ -37,7 +37,7 @@ class NavShellTest {
                     onOpenSettings = onSettings,
                     onOpenLevel = onLevel,
                 )
-            }, settingsScreen = { onBack, _ ->
+            }, settingsScreen = { onBack, _, _ ->
                 Text("settings-stub", Modifier.clickable(onClick = onBack))
             })
         }

@@ -59,6 +59,7 @@ import com.postpole.dartlane.ui.pro.findActivity
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenPro: (String) -> Unit,
+    onOpenStats: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val boardTheme by viewModel.boardTheme.collectAsStateWithLifecycle()
@@ -156,6 +157,11 @@ fun SettingsScreen(
             HorizontalDivider()
 
             SectionHeader(R.string.settings_section_data)
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.stats_row)) },
+                supportingContent = { Text(stringResource(R.string.stats_row_hint)) },
+                modifier = Modifier.clickable(onClick = onOpenStats),
+            )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_export_json_hint)) },

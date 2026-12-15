@@ -84,7 +84,7 @@ class ProCatalogTest {
                             onOpenLevel = {},
                         )
                     },
-                    settingsScreen = { _, open ->
+                    settingsScreen = { _, open, _ ->
                         openPro = open
                         Text("settings-stub", Modifier.clickable { open("settings") })
                     },
