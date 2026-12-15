@@ -14,6 +14,11 @@ import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Removes all progress from this device. */
+fun interface ProgressEraser {
+    suspend fun eraseAll()
+}
+
 /** A restored game plus the hint count that was saved with it. */
 data class LoadedGame(val state: GameState, val hints: Int)
 
@@ -32,7 +37,7 @@ class ProgressRepository @Inject constructor(
     private val store: ProgressStore,
     private val levels: LevelRepository,
     private val clock: Clock,
-) : GameProgress {
+) : GameProgress, ProgressEraser {
     private val writeLock = Mutex()
 
     private val main = TrackResults(dao.observeAll(), dao.maxCleared(), dao::get, dao::upsert)
@@ -84,6 +89,18 @@ class ProgressRepository @Inject constructor(
                 table.upsert(incoming.copy(firstClearedAt = existing.firstClearedAt))
             }
             if (SavedGameCodec.parse(store.currentSavedGame(track))?.level == level) store.clearSavedGame(track)
+        }
+    }
+
+    /**
+     * Deletes every cleared level (both tracks), both saved games and the hint allowance. Settings and
+     * the Pro entitlement cache are not touched.
+     */
+    override suspend fun eraseAll() {
+        writeLock.withLock {
+            dao.deleteAll()
+            expertDao.deleteAll()
+            store.eraseProgress()
         }
     }
 

@@ -82,8 +82,15 @@ class HintAllowance(
     }
 
     private companion object {
-        val HINT_DAY = longPreferencesKey("hint_day")
-        val HINTS_USED = intPreferencesKey("hints_used_today")
-        val HINTS_BONUS = intPreferencesKey("hints_bonus_today")
+        val HINT_DAY = HintKeys.DAY
+        val HINTS_USED = HintKeys.USED
+        val HINTS_BONUS = HintKeys.BONUS
     }
+}
+
+/** The hint-allowance keys in the `progress` DataStore (shared so erasing progress can remove them). */
+internal object HintKeys {
+    val DAY = longPreferencesKey("hint_day")
+    val USED = intPreferencesKey("hints_used_today")
+    val BONUS = intPreferencesKey("hints_bonus_today")
 }

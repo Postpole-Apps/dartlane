@@ -19,6 +19,9 @@ interface LevelResultDao {
     @Query("SELECT MAX(level) FROM level_result")
     fun maxCleared(): Flow<Int?>
 
+    @Query("DELETE FROM level_result")
+    suspend fun deleteAll()
+
     @Query("SELECT COUNT(*) FROM level_result")
     fun count(): Flow<Int>
 }

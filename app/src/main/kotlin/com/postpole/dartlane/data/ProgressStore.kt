@@ -59,6 +59,22 @@ class ProgressStore @Inject constructor(
         }
     }
 
+    /**
+     * Removes both saved games, the last-played level and the hint allowance. Other keys in the
+     * file (settings, entitlement cache) are not progress and are left alone.
+     */
+    suspend fun eraseProgress() {
+        dataStore.edit {
+            it.remove(SAVED_GAME_MAIN)
+            it.remove(SAVED_GAME_EXPERT)
+            it.remove(LEGACY_SAVED_GAME)
+            it.remove(LAST_PLAYED_LEVEL)
+            it.remove(HintKeys.DAY)
+            it.remove(HintKeys.USED)
+            it.remove(HintKeys.BONUS)
+        }
+    }
+
     /** Moves the old `saved_game` value to `saved_game_main`; an existing main save wins. */
     private suspend fun moveLegacySavedGame() {
         if (dataStore.data.first()[LEGACY_SAVED_GAME] == null) return

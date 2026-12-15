@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
@@ -75,6 +78,7 @@ fun SettingsScreen(
     val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
     var showHowToPlay by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
+    var showErase by rememberSaveable { mutableStateOf(false) }
     var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Storage Access Framework: the system picker grants access to the one chosen file, so no
@@ -161,6 +165,11 @@ fun SettingsScreen(
                 headlineContent = { Text(stringResource(R.string.backup_import_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_import_json_hint)) },
                 modifier = Modifier.clickable { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.erase_progress)) },
+                supportingContent = { Text(stringResource(R.string.erase_progress_hint)) },
+                modifier = Modifier.clickable { showErase = true },
             )
             if (privacyOptionsRequired) {
                 ListItem(
@@ -250,6 +259,16 @@ fun SettingsScreen(
         }
     }
 
+    if (showErase) {
+        EraseProgressDialog(
+            onConfirm = {
+                showErase = false
+                viewModel.eraseProgress()
+            },
+            onDismiss = { showErase = false },
+        )
+    }
+
     pendingImport?.let { uriString ->
         AlertDialog(
             onDismissRequest = { pendingImport = null },
@@ -268,6 +287,34 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+/** Confirms erasing progress. Focus starts on Cancel; Erase is the destructive action. */
+@Composable
+internal fun EraseProgressDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val cancelFocus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.erase_progress_confirm_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.erase_progress_confirm_message))
+                Text(stringResource(R.string.erase_progress_purchases_note))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.erase_progress_confirm_action)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(cancelFocus)) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+    LaunchedEffect(Unit) { cancelFocus.requestFocus() }
 }
 
 /** The Settings → Game "Sound" switch. */
@@ -326,8 +373,12 @@ private fun rememberEventMessages(): (SettingsEvent) -> String {
     val importFailed = stringResource(R.string.backup_import_failed)
     val restoreChecked = stringResource(R.string.restore_checked)
     val restoreFailed = stringResource(R.string.restore_failed)
+    val erased = stringResource(R.string.erase_progress_done)
+    val eraseFailed = stringResource(R.string.erase_progress_failed)
     return { event ->
         when (event) {
+            SettingsEvent.ProgressErased -> erased
+            SettingsEvent.EraseFailed -> eraseFailed
             is SettingsEvent.Exported -> exported
             SettingsEvent.ExportFailed -> exportFailed
             is SettingsEvent.Imported -> imported

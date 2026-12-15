@@ -106,6 +106,14 @@
     <string name="backup_export_json_hint">Saves your cleared levels to a file you choose</string>
     <string name="backup_import_json">Restore progress from a file</string>
     <string name="backup_import_json_hint">Merges a backup file with this device</string>
+    <string name="erase_progress">Erase progress</string>
+    <string name="erase_progress_hint">Removes cleared levels and the saved game from this device</string>
+    <string name="erase_progress_confirm_title">Erase progress?</string>
+    <string name="erase_progress_confirm_message">This removes all cleared levels and the saved game from this device. It can\'t be undone.</string>
+    <string name="erase_progress_purchases_note">Purchases are not affected.</string>
+    <string name="erase_progress_confirm_action">Erase</string>
+    <string name="erase_progress_done">Progress erased.</string>
+    <string name="erase_progress_failed">Couldn\'t erase progress. Nothing was changed.</string>
     <string name="backup_import_confirm_title">Restore progress?</string>
     <string name="backup_import_confirm_message">Progress from the file is merged with this device. Your best results are kept.</string>
     <string name="backup_import_confirm_action">Restore</string>

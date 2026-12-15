@@ -17,6 +17,7 @@ import com.postpole.dartlane.analytics.AnalyticsParams
 import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.data.BackupRepository
 import com.postpole.dartlane.data.InvalidBackupException
+import com.postpole.dartlane.data.ProgressEraser
 import com.postpole.dartlane.data.SettingsRepository
 import com.postpole.dartlane.data.ThemeMode
 import com.postpole.dartlane.ui.theme.BoardTheme
@@ -44,6 +45,8 @@ sealed interface SettingsEvent {
     data object ImportFailed : SettingsEvent
     data object RestoreChecked : SettingsEvent
     data object RestoreFailed : SettingsEvent
+    data object ProgressErased : SettingsEvent
+    data object EraseFailed : SettingsEvent
 }
 
 @HiltViewModel
@@ -54,6 +57,7 @@ class SettingsViewModel @Inject constructor(
     private val analytics: Analytics,
     private val consent: ConsentManager,
     private val sessions: SessionTracker,
+    private val eraser: ProgressEraser,
 ) : ViewModel() {
     val isPro: StateFlow<Boolean> = billing.isPro
     val entitlements: StateFlow<Entitlements> = billing.entitlements
@@ -132,6 +136,21 @@ class SettingsViewModel @Inject constructor(
     fun restore() {
         viewModelScope.launch {
             _events.trySend(if (billing.restore()) SettingsEvent.RestoreChecked else SettingsEvent.RestoreFailed)
+        }
+    }
+
+    /** Erases progress (results, saved game, hint allowance); settings and purchases are kept. */
+    fun eraseProgress() {
+        viewModelScope.launch {
+            try {
+                eraser.eraseAll()
+                _events.trySend(SettingsEvent.ProgressErased)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                analytics.recordNonFatal(e)
+                _events.trySend(SettingsEvent.EraseFailed)
+            }
         }
     }
 

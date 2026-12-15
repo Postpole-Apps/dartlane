@@ -18,4 +18,7 @@ interface ExpertResultDao {
 
     @Query("SELECT MAX(level) FROM expert_result")
     fun maxCleared(): Flow<Int?>
+
+    @Query("DELETE FROM expert_result")
+    suspend fun deleteAll()
 }

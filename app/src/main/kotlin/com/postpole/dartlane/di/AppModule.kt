@@ -21,6 +21,7 @@ import com.postpole.dartlane.data.LevelRepository
 import com.postpole.dartlane.data.LevelResultDao
 import com.postpole.dartlane.data.LevelSource
 import com.postpole.dartlane.data.GameProgress
+import com.postpole.dartlane.data.ProgressEraser
 import com.postpole.dartlane.ads.AdsConfigSource
 import com.postpole.dartlane.ads.AdsController
 import com.postpole.dartlane.ads.AdsLevelFlowHooks
@@ -82,6 +83,9 @@ object AppModule {
 
     @Provides
     fun provideGameProgress(progress: ProgressRepository): GameProgress = progress
+
+    @Provides
+    fun provideProgressEraser(progress: ProgressRepository): ProgressEraser = progress
 
     @Provides
     fun provideLevelFlowHooks(interstitial: InterstitialController, prompts: ProPromptCoordinator): LevelFlowHooks =
