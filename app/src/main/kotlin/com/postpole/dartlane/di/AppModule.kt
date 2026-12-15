@@ -48,7 +48,9 @@ import com.postpole.dartlane.data.HintBudget
 import com.postpole.dartlane.data.HintConfig
 import com.postpole.dartlane.data.SettingsRepository
 import com.postpole.dartlane.data.ProgressRepository
+import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.ui.game.LevelFlowHooks
+import com.postpole.dartlane.ui.stats.StatsSource
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -86,6 +88,13 @@ object AppModule {
 
     @Provides
     fun provideProgressEraser(progress: ProgressRepository): ProgressEraser = progress
+
+    @Provides
+    fun provideStatsSource(progress: ProgressRepository, billing: BillingRepository): StatsSource =
+        object : StatsSource {
+            override fun resultsFor(track: Track) = progress.resultsFor(track)
+            override val isPro = billing.isPro
+        }
 
     @Provides
     fun provideLevelFlowHooks(interstitial: InterstitialController, prompts: ProPromptCoordinator): LevelFlowHooks =

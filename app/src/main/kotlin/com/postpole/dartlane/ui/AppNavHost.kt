@@ -19,12 +19,14 @@ import com.postpole.dartlane.ui.levels.LevelsScreen
 import com.postpole.dartlane.ui.pro.ProScreen
 import com.postpole.dartlane.ui.pro.ProTrigger
 import com.postpole.dartlane.ui.settings.SettingsScreen
+import com.postpole.dartlane.ui.stats.StatsScreen
 
 object Routes {
     const val LEVELS = "levels"
     const val EXPERT_LEVELS = "levels/expert"
     const val GAME = "game/{track}/{level}"
     const val SETTINGS = "settings"
+    const val STATS = "stats"
     const val PRO = "pro?trigger={trigger}"
 
     fun game(track: Track, level: Int) = "game/${track.code}/$level"
@@ -43,9 +45,14 @@ fun AppNavHost(
     ) -> Unit = { onSettings, onLevel, onExpert, onPro ->
         LevelsScreen(onOpenSettings = onSettings, onOpenLevel = onLevel, onOpenExpert = onExpert, onOpenPro = onPro)
     },
-    settingsScreen: @Composable (onBack: () -> Unit, onOpenPro: (String) -> Unit) -> Unit = { onBack, onOpenPro ->
-        SettingsScreen(onBack = onBack, onOpenPro = onOpenPro)
+    settingsScreen: @Composable (
+        onBack: () -> Unit,
+        onOpenPro: (String) -> Unit,
+        onOpenStats: () -> Unit,
+    ) -> Unit = { onBack, onOpenPro, onOpenStats ->
+        SettingsScreen(onBack = onBack, onOpenPro = onOpenPro, onOpenStats = onOpenStats)
     },
+    statsScreen: @Composable (onBack: () -> Unit) -> Unit = { onBack -> StatsScreen(onBack = onBack) },
     proEnabled: Boolean = ProCatalog.ENABLED,
     /** Billing-backed Pro ownership; null while it is not known yet (Expert is not re-locked then). */
     isPro: Boolean? = true,
@@ -127,7 +134,10 @@ fun AppNavHost(
             }
         }
         composable(Routes.SETTINGS) {
-            settingsScreen({ navController.popBackStack() }, openPro)
+            settingsScreen({ navController.popBackStack() }, openPro, { navController.navigate(Routes.STATS) })
+        }
+        composable(Routes.STATS) {
+            statsScreen { navController.popBackStack() }
         }
         if (proEnabled) {
             composable(

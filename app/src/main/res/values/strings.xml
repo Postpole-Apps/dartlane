@@ -106,6 +106,25 @@
     <string name="backup_export_json_hint">Saves your cleared levels to a file you choose</string>
     <string name="backup_import_json">Restore progress from a file</string>
     <string name="backup_import_json_hint">Merges a backup file with this device</string>
+    <string name="stats_row">Your stats</string>
+    <string name="stats_row_hint">Levels cleared, clean clears and bumps</string>
+    <string name="stats_title">Your stats</string>
+    <string name="stats_section_main">Main track</string>
+    <string name="stats_section_expert">Expert track</string>
+    <string name="stats_empty">Clear your first level and your stats will show up here.</string>
+    <string name="stats_first_clear">First level cleared on %1$s</string>
+    <plurals name="stats_levels_cleared">
+        <item quantity="one">%1$d level cleared</item>
+        <item quantity="other">%1$d levels cleared</item>
+    </plurals>
+    <plurals name="stats_clean_clears">
+        <item quantity="one">%1$d clean clear</item>
+        <item quantity="other">%1$d clean clears</item>
+    </plurals>
+    <plurals name="stats_total_bumps">
+        <item quantity="one">%1$d bump in your best runs</item>
+        <item quantity="other">%1$d bumps in your best runs</item>
+    </plurals>
     <string name="erase_progress">Erase progress</string>
     <string name="erase_progress_hint">Removes cleared levels and the saved game from this device</string>
     <string name="erase_progress_confirm_title">Erase progress?</string>
