@@ -30,9 +30,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.heading
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -169,6 +177,18 @@ fun LevelsContent(
     /** The inline Pro card, between the Continue card and the first chapter; null when none is due. */
     promptCard: (@Composable () -> Unit)? = null,
 ) {
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    var showChapters by remember { mutableStateOf(false) }
+    val tilePx = with(LocalDensity.current) { Sizes.levelTile.roundToPx() }
+    // Grid items before the first chapter header: the Continue card, the Pro card and the Expert card when shown.
+    val leading = 1 + (if (promptCard != null) 1 else 0) + (if (expertCard != null) 1 else 0)
+    // Opening scroll target (unchanged arithmetic: the Pro card is not counted here).
+    val currentIndex = if (state == null) 0 else remember(state.currentLevel, expertCard) {
+        val chapter = LevelCatalog.chapterOf(state.currentLevel)
+        gridIndexOfChapter(chapter, if (expertCard != null) 2 else 1) +
+            1 + (state.currentLevel - LevelCatalog.levelsIn(chapter).first)
+    }
     Scaffold(
         bottomBar = banner,
         topBar = {
@@ -182,6 +202,11 @@ fun LevelsContent(
                     }
                 },
                 actions = {
+                    if (state != null) {
+                        TextButton(onClick = { showChapters = true }, modifier = Modifier.heightIn(min = Sizes.touchTargetMin)) {
+                            Text(stringResource(R.string.chapters_action))
+                        }
+                    }
                     if (onOpenSettings != null) {
                         IconButton(onClick = onOpenSettings, modifier = Modifier.size(Sizes.touchTargetMin)) {
                             Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.cd_settings))
@@ -196,9 +221,96 @@ fun LevelsContent(
                 Text(stringResource(R.string.levels_loading))
             }
         } else {
-            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, Modifier.padding(padding))
+            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, gridState, currentIndex, Modifier.padding(padding))
         }
     }
+    if (showChapters && state != null) {
+        ChaptersSheet(
+            rows = chapterRows(state.currentLevel, state.cleared),
+            onDismiss = { showChapters = false },
+            onCurrent = {
+                showChapters = false
+                scope.launch { gridState.scrollToCurrent(currentIndex, tilePx) }
+            },
+            onChapter = { chapter ->
+                showChapters = false
+                scope.launch { gridState.scrollToItem(gridIndexOfChapter(chapter, leading)) }
+            },
+        )
+    }
+}
+
+/** One row of the chapter sheet: a chapter and how many of its levels are cleared. */
+data class ChapterRow(val chapter: Int, val cleared: Int, val total: Int)
+
+/** Rows for chapters `1..chapterOf(currentLevel)`; locked chapters are never listed. */
+fun chapterRows(currentLevel: Int, cleared: Set<Int>): List<ChapterRow> =
+    (1..LevelCatalog.chapterOf(currentLevel)).map { chapter ->
+        val range = LevelCatalog.levelsIn(chapter)
+        ChapterRow(chapter, range.count { it in cleared }, range.count())
+    }
+
+/**
+ * Grid index of a chapter's header: [leadingItems] (the Continue card, plus the Expert and Pro cards when shown)
+ * then a header and the tiles for every earlier chapter.
+ */
+fun gridIndexOfChapter(chapter: Int, leadingItems: Int = 1): Int {
+    var index = leadingItems
+    for (earlier in 1 until chapter) index += 1 + LevelCatalog.levelsIn(earlier).count()
+    return index
+}
+
+private suspend fun LazyGridState.scrollToCurrent(currentIndex: Int, tilePx: Int) {
+    val viewport = snapshotFlow { layoutInfo.viewportSize.height }.first { it > 0 }
+    scrollToItem(currentIndex, -((viewport - tilePx) / 2).coerceAtLeast(0))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChaptersSheet(
+    rows: List<ChapterRow>,
+    onDismiss: () -> Unit,
+    onCurrent: () -> Unit,
+    onChapter: (Int) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            stringResource(R.string.chapters_sheet_title),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
+        )
+        LazyColumn {
+            item(key = "current") {
+                SheetRow(onClick = onCurrent) {
+                    Text(stringResource(R.string.chapters_current_level), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            items(rows, key = { it.chapter }) { row ->
+                SheetRow(onClick = { onChapter(row.chapter) }) {
+                    Text(
+                        stringResource(R.string.chapter_format, row.chapter),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        pluralStringResource(R.plurals.chapter_cleared, row.cleared, row.cleared, row.total),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetRow(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Sizes.touchTargetMin).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 @Composable
@@ -208,22 +320,13 @@ private fun LevelsGrid(
     expertCard: ExpertCardState?,
     onExpertClick: () -> Unit,
     promptCard: (@Composable () -> Unit)?,
+    gridState: LazyGridState,
+    currentIndex: Int,
     modifier: Modifier,
 ) {
     val lastChapter = LevelCatalog.chapterOf(state.currentLevel)
-    val gridState = rememberLazyGridState()
     val tilePx = with(LocalDensity.current) { Sizes.levelTile.roundToPx() }
-
-    // Grid items before the current tile: the Continue card, the Expert card if shown, then a header and tiles per chapter.
-    val currentIndex = remember(state.currentLevel, expertCard) {
-        var index = if (expertCard != null) 2 else 1
-        for (chapter in 1 until lastChapter) index += 1 + LevelCatalog.levelsIn(chapter).count()
-        index + 1 + (state.currentLevel - LevelCatalog.levelsIn(lastChapter).first)
-    }
-    LaunchedEffect(Unit) {
-        val viewport = snapshotFlow { gridState.layoutInfo.viewportSize.height }.first { it > 0 }
-        gridState.scrollToItem(currentIndex, -((viewport - tilePx) / 2).coerceAtLeast(0))
-    }
+    LaunchedEffect(Unit) { gridState.scrollToCurrent(currentIndex, tilePx) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(Sizes.levelTile),

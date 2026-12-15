@@ -141,6 +141,9 @@
     <string name="continue_in_progress">" · in progress"</string>
     <string name="continue_play">Play</string>
     <string name="chapter_format">Chapter %1$d</string>
+    <string name="chapters_action">Chapters</string>
+    <string name="chapters_sheet_title">Jump to a chapter</string>
+    <string name="chapters_current_level">Current level</string>
     <plurals name="chapter_cleared">
         <item quantity="one">%1$d of %2$d cleared</item>
         <item quantity="other">%1$d of %2$d cleared</item>
