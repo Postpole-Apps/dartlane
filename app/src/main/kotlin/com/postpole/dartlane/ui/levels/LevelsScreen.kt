@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -73,6 +76,7 @@ import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.ui.theme.NumberStyles
 import com.postpole.dartlane.ui.theme.Sizes
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** Trigger logged when a free user taps the Expert card (a hard gate to the Pro screen). */
 const val TRIGGER_EXPERT_LOCKED = "expert_locked"
@@ -169,6 +173,12 @@ fun LevelsContent(
     /** The inline Pro card, between the Continue card and the first chapter; null when none is due. */
     promptCard: (@Composable () -> Unit)? = null,
 ) {
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val tilePx = with(LocalDensity.current) { Sizes.levelTile.roundToPx() }
+    var sheetOpen by remember { mutableStateOf(false) }
+    // Items above the first chapter header: Continue, the Pro card, the Expert card, when shown.
+    val leadingItems = 1 + (if (promptCard != null) 1 else 0) + (if (expertCard != null) 1 else 0)
     Scaffold(
         bottomBar = banner,
         topBar = {
@@ -182,6 +192,11 @@ fun LevelsContent(
                     }
                 },
                 actions = {
+                    if (state != null) {
+                        TextButton(onClick = { sheetOpen = true }, modifier = Modifier.heightIn(min = Sizes.touchTargetMin)) {
+                            Text(stringResource(R.string.chapters_action))
+                        }
+                    }
                     if (onOpenSettings != null) {
                         IconButton(onClick = onOpenSettings, modifier = Modifier.size(Sizes.touchTargetMin)) {
                             Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.cd_settings))
@@ -196,9 +211,38 @@ fun LevelsContent(
                 Text(stringResource(R.string.levels_loading))
             }
         } else {
-            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, Modifier.padding(padding))
+            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, gridState, Modifier.padding(padding))
+            if (sheetOpen) {
+                ChapterSheet(
+                    rows = chapterRows(state.currentLevel, state.cleared),
+                    onCurrentLevel = {
+                        sheetOpen = false
+                        scope.launch {
+                            gridState.scrollToCurrent(currentTileIndex(state.currentLevel, expertCard), tilePx)
+                        }
+                    },
+                    onChapter = { chapter ->
+                        sheetOpen = false
+                        scope.launch { gridState.scrollToItem(gridIndexOfChapter(chapter, leadingItems)) }
+                    },
+                    onDismiss = { sheetOpen = false },
+                )
+            }
         }
     }
+}
+
+/** Grid items before the current tile: the Continue card, the Expert card if shown, then a header and tiles per chapter. */
+private fun currentTileIndex(currentLevel: Int, expertCard: ExpertCardState?): Int {
+    val lastChapter = LevelCatalog.chapterOf(currentLevel)
+    return gridIndexOfChapter(lastChapter, if (expertCard != null) 2 else 1) +
+        1 + (currentLevel - LevelCatalog.levelsIn(lastChapter).first)
+}
+
+/** Centres [index] in the viewport (the offset logic used when the screen opens). */
+private suspend fun LazyGridState.scrollToCurrent(index: Int, tilePx: Int) {
+    val viewport = snapshotFlow { layoutInfo.viewportSize.height }.first { it > 0 }
+    scrollToItem(index, -((viewport - tilePx) / 2).coerceAtLeast(0))
 }
 
 @Composable
@@ -208,22 +252,13 @@ private fun LevelsGrid(
     expertCard: ExpertCardState?,
     onExpertClick: () -> Unit,
     promptCard: (@Composable () -> Unit)?,
+    gridState: LazyGridState,
     modifier: Modifier,
 ) {
     val lastChapter = LevelCatalog.chapterOf(state.currentLevel)
-    val gridState = rememberLazyGridState()
     val tilePx = with(LocalDensity.current) { Sizes.levelTile.roundToPx() }
-
-    // Grid items before the current tile: the Continue card, the Expert card if shown, then a header and tiles per chapter.
-    val currentIndex = remember(state.currentLevel, expertCard) {
-        var index = if (expertCard != null) 2 else 1
-        for (chapter in 1 until lastChapter) index += 1 + LevelCatalog.levelsIn(chapter).count()
-        index + 1 + (state.currentLevel - LevelCatalog.levelsIn(lastChapter).first)
-    }
-    LaunchedEffect(Unit) {
-        val viewport = snapshotFlow { gridState.layoutInfo.viewportSize.height }.first { it > 0 }
-        gridState.scrollToItem(currentIndex, -((viewport - tilePx) / 2).coerceAtLeast(0))
-    }
+    val currentIndex = remember(state.currentLevel, expertCard) { currentTileIndex(state.currentLevel, expertCard) }
+    LaunchedEffect(Unit) { gridState.scrollToCurrent(currentIndex, tilePx) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(Sizes.levelTile),

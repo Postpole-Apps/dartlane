@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -107,6 +108,21 @@ class LevelsScreenTest {
         rule.onNode(hasScrollAction()).performScrollToIndex(0)
         rule.onNodeWithText(str(R.string.continue_level_format, 13)).assertExists()
         rule.onNodeWithText("12 of 50 cleared · 0 clean").assertExists()
+    }
+
+    @Test fun chaptersAction_opensSheet_andSelectingARowDismissesIt() {
+        show(LevelsUiState(currentLevel = 120, cleared = (1..119).toSet(), savedGameLevel = null))
+        rule.onNodeWithText(str(R.string.chapters_sheet_title)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.chapters_action)).performClick()
+        rule.onNodeWithText(str(R.string.chapters_sheet_title)).assertExists()
+        rule.onNodeWithText(str(R.string.chapters_current_level)).assertExists()
+        fun row(n: Int) = rule.onNode(hasText(str(R.string.chapter_format, n)) and hasClickAction())
+        row(3).assertExists()
+        row(4).assertDoesNotExist()
+        row(1).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(str(R.string.chapters_sheet_title)).assertDoesNotExist()
+        assertTrue(opened.isEmpty())
     }
 
     @Test fun everyTileAndButtonIsAtLeast48dp() {
