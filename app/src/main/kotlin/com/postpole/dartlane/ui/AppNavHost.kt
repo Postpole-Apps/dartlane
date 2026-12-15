@@ -53,8 +53,13 @@ fun AppNavHost(
     expertLevelsScreen: @Composable (onBack: () -> Unit, onOpenLevel: (Int) -> Unit) -> Unit = { onBack, onLevel ->
         ExpertLevelsScreen(onBack = onBack, onOpenLevel = onLevel)
     },
-    gameScreen: @Composable (level: Int, onBack: () -> Unit, onNext: (Int) -> Unit) -> Unit = { level, onBack, onNext ->
-        GameScreen(level = level, onBack = onBack, onNext = onNext)
+    gameScreen: @Composable (
+        level: Int,
+        onBack: () -> Unit,
+        onNext: (Int) -> Unit,
+        onOpenPro: (String) -> Unit,
+    ) -> Unit = { level, onBack, onNext, onOpenPro ->
+        GameScreen(level = level, onBack = onBack, onNext = onNext, onOpenPro = onOpenPro)
     },
 ) {
     val navController = rememberNavController()
@@ -117,6 +122,7 @@ fun AppNavHost(
                             popUpTo(Routes.GAME) { inclusive = true }
                         }
                     },
+                    openPro,
                 )
             }
         }

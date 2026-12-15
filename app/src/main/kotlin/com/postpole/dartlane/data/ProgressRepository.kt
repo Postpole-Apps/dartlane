@@ -70,6 +70,9 @@ class ProgressRepository @Inject constructor(
 
     override suspend fun isCleared(level: Int, track: Track): Boolean = table(track).get(level) != null
 
+    override suspend fun clearedLevels(track: Track): Set<Int> =
+        table(track).observeAll.first().mapTo(HashSet()) { it.level }
+
     override suspend fun recordClear(level: Int, taps: Int, bumps: Int, hints: Int, track: Track) {
         writeLock.withLock {
             val table = table(track)

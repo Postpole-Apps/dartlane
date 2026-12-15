@@ -19,6 +19,9 @@ object AnalyticsEvents {
     const val HINTS_OUT = "hints_out"
     const val REMOVE_ADS_VIEW = "remove_ads_view"
     const val ADS_CONSENT_RESULT = "ads_consent_result"
+    const val PRO_PROMPT_SHOWN = "pro_prompt_shown"
+    const val PRO_PROMPT_DISMISSED = "pro_prompt_dismissed"
+    const val PRO_PROMPT_CTA_TAP = "pro_prompt_cta_tap"
 }
 
 object AnalyticsUserProperties {
@@ -43,6 +46,10 @@ object AnalyticsParams {
     const val SOURCE_REWARDED = "rewarded"
     /** Where the Pro screen was opened from: `settings`, `theme_locked`, `expert_locked` (an enum, never free text). */
     const val TRIGGER = "trigger"
+    /** Automatic Pro prompt surface: `sheet` or `card`. */
+    const val SURFACE = "surface"
+    /** How an automatic Pro prompt was closed: `close`, `not_now` or `swipe`. */
+    const val METHOD = "method"
     /** Logged as `expert` for Expert-track levels only. */
     const val TRACK = "track"
     const val PRODUCT = "product"

@@ -27,7 +27,7 @@ class ExpertRelockTest {
             startRoute = start,
             levelsScreen = { _, _, onExpert, _ -> Text("levels-stub", Modifier.clickable(onClick = onExpert)) },
             expertLevelsScreen = { _, onLevel -> Text("expert-levels-stub", Modifier.clickable { onLevel(3) }) },
-            gameScreen = { level, _, _ -> Text("game-stub-$level") },
+            gameScreen = { level, _, _, _ -> Text("game-stub-$level") },
         )
     }
 

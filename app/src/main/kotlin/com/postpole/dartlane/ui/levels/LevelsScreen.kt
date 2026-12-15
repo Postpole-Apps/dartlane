@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.dartlane.R
 import com.postpole.dartlane.ads.LevelsBannerSlot
+import com.postpole.dartlane.ads.PromptSurface
+import com.postpole.dartlane.ui.pro.ProPromptCard
+import com.postpole.dartlane.ui.pro.ProPromptViewModel
 import com.postpole.dartlane.engine.LevelCatalog
 import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.ui.theme.NumberStyles
@@ -81,11 +85,28 @@ fun LevelsScreen(
     onOpenExpert: () -> Unit,
     onOpenPro: (String) -> Unit,
     viewModel: LevelsViewModel = hiltViewModel(),
+    promptViewModel: ProPromptViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val bannerAllowed by viewModel.bannerAllowed.collectAsStateWithLifecycle()
     val isPro by viewModel.isPro.collectAsStateWithLifecycle()
+    val card by promptViewModel.card.collectAsStateWithLifecycle()
+    val price by promptViewModel.price.collectAsStateWithLifecycle()
+    // R2: the list has settled after a game was left. Nothing is evaluated when Levels is merely opened.
+    val loaded = state != null
+    LaunchedEffect(loaded) { if (loaded) promptViewModel.onLevelsSettled() }
+    DisposableEffect(promptViewModel) { onDispose { promptViewModel.onHidden(PromptSurface.CARD) } }
     LevelsContent(
+        promptCard = card?.let { prompt ->
+            {
+                ProPromptCard(
+                    trigger = prompt.trigger,
+                    price = price,
+                    onCta = { promptViewModel.onCta()?.let(onOpenPro) },
+                    onDismiss = promptViewModel::onDismissed,
+                )
+            }
+        },
         state = state,
         onOpenSettings = onOpenSettings,
         onOpenLevel = { level ->
@@ -145,6 +166,8 @@ fun LevelsContent(
     /** The Expert card under Continue; null hides it. */
     expertCard: ExpertCardState? = null,
     onExpertClick: () -> Unit = {},
+    /** The inline Pro card, between the Continue card and the first chapter; null when none is due. */
+    promptCard: (@Composable () -> Unit)? = null,
 ) {
     Scaffold(
         bottomBar = banner,
@@ -173,7 +196,7 @@ fun LevelsContent(
                 Text(stringResource(R.string.levels_loading))
             }
         } else {
-            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, Modifier.padding(padding))
+            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, Modifier.padding(padding))
         }
     }
 }
@@ -184,6 +207,7 @@ private fun LevelsGrid(
     onOpenLevel: (Int) -> Unit,
     expertCard: ExpertCardState?,
     onExpertClick: () -> Unit,
+    promptCard: (@Composable () -> Unit)?,
     modifier: Modifier,
 ) {
     val lastChapter = LevelCatalog.chapterOf(state.currentLevel)
@@ -211,6 +235,9 @@ private fun LevelsGrid(
     ) {
         item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
             ContinueCard(state, onOpenLevel)
+        }
+        if (promptCard != null) {
+            item(key = "pro-prompt", span = { GridItemSpan(maxLineSpan) }) { promptCard() }
         }
         if (expertCard != null) {
             item(key = "expert", span = { GridItemSpan(maxLineSpan) }) {

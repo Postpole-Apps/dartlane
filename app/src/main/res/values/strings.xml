@@ -49,6 +49,17 @@
     <string name="pro_one_time">One-time purchase. Every level stays free.</string>
     <string name="pro_buy">Get Pro · %1$s</string>
     <string name="pro_cta_no_price">Get Pro</string>
+    <plurals name="pro_prompt_sheet_title">
+        <item quantity="one">You\'ve cleared %1$d board</item>
+        <item quantity="other">You\'ve cleared %1$d boards</item>
+    </plurals>
+    <string name="pro_prompt_close">Close</string>
+    <string name="pro_prompt_not_now">Not now</string>
+    <string name="pro_prompt_preview_themes">Board colours in Pro</string>
+    <string name="pro_card_chapter_title">Try Expert boards</string>
+    <string name="pro_card_chapter_body">You\'ve cleared a whole chapter. Pro adds an endless Expert track and four board colours. One-time purchase.</string>
+    <string name="pro_card_clears_title">Enjoying %1$s?</string>
+    <string name="pro_card_clears_body">Pro adds an endless Expert track and four board colours. One-time purchase.</string>
     <string name="settings_board_theme">Board colours</string>
     <string name="theme_slate">Slate</string>
     <string name="theme_sand">Sand</string>
