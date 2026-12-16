@@ -127,6 +127,7 @@ class GameEventsTest {
         )
         assertEnumsOnly(events)
         assertEquals(mapOf("level_band" to "11_50", "resumed" to "no"), events[0].params)
+        assertEquals(1, events.count { it.name == AnalyticsEvents.LEVEL_START })
         assertEquals(mapOf("level_band" to "11_50"), events[1].params)
         assertEquals(mapOf("level_band" to "11_50", "clean" to "no", "replay" to "no"), events[2].params)
     }
