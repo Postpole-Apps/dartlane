@@ -40,31 +40,43 @@ class InAppUpdate(
     /** Starts a flexible update if one is available, or surfaces an already-downloaded one. */
     fun check() {
         val m = manager ?: return
-        m.registerListener(listener)
-        m.appUpdateInfo
-            .addOnSuccessListener { info ->
-                when {
-                    info.installStatus() == InstallStatus.DOWNLOADED -> _readyToInstall.value = true
-                    info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
-                        info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) ->
-                        runCatching {
-                            m.startUpdateFlowForResult(
-                                info,
-                                launcher,
-                                AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build(),
-                            )
-                        }.onFailure(onError)
+        guarded {
+            m.registerListener(listener)
+            m.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    // Runs on the main thread later, so it needs its own guard.
+                    guarded {
+                        when {
+                            info.installStatus() == InstallStatus.DOWNLOADED -> _readyToInstall.value = true
+                            info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                                info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) ->
+                                m.startUpdateFlowForResult(
+                                    info,
+                                    launcher,
+                                    AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build(),
+                                )
+                        }
+                    }
                 }
-            }
-            // Not installed from Play / no Play services: expected, not worth reporting.
-            .addOnFailureListener { }
+                // Not installed from Play / no Play services: expected, not worth reporting.
+                .addOnFailureListener { }
+        }
     }
 
     fun completeUpdate() {
-        manager?.completeUpdate()
+        guarded { manager?.completeUpdate() }
     }
 
     fun release() {
-        manager?.unregisterListener(listener)
+        guarded { manager?.unregisterListener(listener) }
+    }
+
+    /** Nothing here suspends, so there is no cancellation to rethrow; a failed update call is reported, never thrown. */
+    private inline fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            runCatching { onError(e) }
+        }
     }
 }

@@ -9,7 +9,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import com.google.android.play.core.ktx.launchReview
 import com.google.android.play.core.ktx.requestReview
 import com.google.android.play.core.review.ReviewManagerFactory
+import com.postpole.dartlane.analytics.Analytics
+import com.postpole.dartlane.analytics.NoOpAnalytics
 import kotlinx.coroutines.flow.first
+import kotlin.coroutines.cancellation.CancellationException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,17 +29,29 @@ class ReviewPolicy(
     private val requiredActions: Int,
     private val minIntervalMs: Long,
     private val clock: () -> Long,
+    private val analytics: Analytics = NoOpAnalytics,
 ) : ReviewPrompter {
 
     @Inject
-    constructor(dataStore: DataStore<Preferences>) : this(
+    constructor(dataStore: DataStore<Preferences>, analytics: Analytics) : this(
         dataStore,
         requiredActions = DEFAULT_REQUIRED_ACTIONS,
         minIntervalMs = TimeUnit.DAYS.toMillis(DEFAULT_MIN_INTERVAL_DAYS),
         clock = System::currentTimeMillis,
+        analytics = analytics,
     )
 
-    override suspend fun recordPositiveAction(): Boolean {
+    /** A failed read or write is recorded and answers false: no review prompt, no crash. */
+    override suspend fun recordPositiveAction(): Boolean = try {
+        recordOrThrow()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        runCatching { analytics.recordNonFatal(e) }
+        false
+    }
+
+    private suspend fun recordOrThrow(): Boolean {
         var show = false
         dataStore.edit { prefs ->
             val count = (prefs[ACTIONS] ?: 0) + 1
@@ -69,7 +84,9 @@ suspend fun launchInAppReview(activity: Activity, onError: (Throwable) -> Unit =
     try {
         val manager = ReviewManagerFactory.create(activity)
         manager.launchReview(activity, manager.requestReview())
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
-        onError(e)
+        runCatching { onError(e) }
     }
 }

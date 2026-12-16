@@ -13,6 +13,7 @@ import com.postpole.dartlane.billing.BillingMessage
 import com.postpole.dartlane.billing.BillingRepository
 import com.postpole.dartlane.billing.ProductIds
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,15 +63,38 @@ class ProViewModel @Inject constructor(
         analytics.logEvent(AnalyticsEvents.PRO_SCREEN_VIEW, mapOf(AnalyticsParams.TRIGGER to trigger))
         // A hard gate is not an automatic prompt, but it keeps the automatic ones quiet for 48 h.
         if (trigger == ProTrigger.THEME_LOCKED || trigger == ProTrigger.EXPERT_LOCKED) {
-            viewModelScope.launch { prompts.onHardGateShown() }
+            viewModelScope.launch {
+                try {
+                    prompts.onHardGateShown()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    runCatching { analytics.recordNonFatal(e) }
+                }
+            }
         }
     }
 
     fun buy(activity: Activity) {
-        billing.launchPurchase(activity, ProductIds.PRO, trigger)
+        try {
+            billing.launchPurchase(activity, ProductIds.PRO, trigger)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The repository guards its gateway; this is the screen-level backstop (the button does nothing).
+            runCatching { analytics.recordNonFatal(e) }
+        }
     }
 
     fun restore() {
-        viewModelScope.launch { billing.restore() }
+        viewModelScope.launch {
+            try {
+                billing.restore()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                runCatching { analytics.recordNonFatal(e) }
+            }
+        }
     }
 }

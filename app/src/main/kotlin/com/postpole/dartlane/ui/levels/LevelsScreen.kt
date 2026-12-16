@@ -101,7 +101,7 @@ fun LevelsScreen(
     val card by promptViewModel.card.collectAsStateWithLifecycle()
     val price by promptViewModel.price.collectAsStateWithLifecycle()
     // R2: the list has settled after a game was left. Nothing is evaluated when Levels is merely opened.
-    val loaded = state != null
+    val loaded = state?.loadFailed == false
     LaunchedEffect(loaded) { if (loaded) promptViewModel.onLevelsSettled() }
     DisposableEffect(promptViewModel) { onDispose { promptViewModel.onHidden(PromptSurface.CARD) } }
     LevelsContent(
@@ -124,6 +124,7 @@ fun LevelsScreen(
         banner = { LevelsBannerSlot(allowed = bannerAllowed) },
         expertCard = if (isPro) ExpertCardState.Open else ExpertCardState.Locked,
         onExpertClick = { if (isPro) onOpenExpert() else onOpenPro(TRIGGER_EXPERT_LOCKED) },
+        onRetry = viewModel::retry,
     )
 }
 
@@ -144,6 +145,7 @@ fun ExpertLevelsScreen(
         },
         title = R.string.expert_title,
         onBack = onBack,
+        onRetry = viewModel::retry,
     )
 }
 
@@ -176,6 +178,8 @@ fun LevelsContent(
     onExpertClick: () -> Unit = {},
     /** The inline Pro card, between the Continue card and the first chapter; null when none is due. */
     promptCard: (@Composable () -> Unit)? = null,
+    /** Reads progress again; used by the retry shown when [LevelsUiState.loadFailed]. */
+    onRetry: () -> Unit = {},
 ) {
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -221,7 +225,10 @@ fun LevelsContent(
                 Text(stringResource(R.string.levels_loading))
             }
         } else {
-            LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, gridState, currentIndex, Modifier.padding(padding))
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                if (state.loadFailed) LoadFailedRow(onRetry)
+                LevelsGrid(state, onOpenLevel, expertCard, onExpertClick, promptCard, gridState, currentIndex, Modifier.weight(1f))
+            }
         }
     }
     if (showChapters && state != null) {
@@ -237,6 +244,24 @@ fun LevelsContent(
                 scope.launch { gridState.scrollToItem(gridIndexOfChapter(chapter, leading)) }
             },
         )
+    }
+}
+
+/** Shown above the fallback list (level 1, nothing cleared) when stored progress could not be read. */
+@Composable
+private fun LoadFailedRow(onRetry: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Sizes.screenMargin),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.levels_load_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = Sizes.touchTargetMin)) {
+            Text(stringResource(R.string.levels_retry))
+        }
     }
 }
 
