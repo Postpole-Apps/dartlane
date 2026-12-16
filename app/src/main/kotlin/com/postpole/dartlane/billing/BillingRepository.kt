@@ -18,14 +18,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Owns the entitlements (Pro and Remove ads). [entitlements] is cached in DataStore for instant
@@ -48,7 +51,20 @@ class BillingRepository(
     @Volatile
     private var loadedProducts: Map<String, ProductResult.Loaded> = emptyMap()
 
-    val entitlements: StateFlow<Entitlements> = dataStore.data
+    /**
+     * The stored entitlement cache. A failed read is recorded and ends the flow, so the last cached
+     * value stays in the state flows below; the next refresh still writes through [dataStore].
+     */
+    private fun cachedPrefs(): Flow<Preferences> = dataStore.data.catch { e ->
+        if (e is CancellationException) throw e
+        recordSafely(e)
+    }
+
+    private fun recordSafely(e: Throwable) {
+        runCatching { analytics.recordNonFatal(e) }
+    }
+
+    val entitlements: StateFlow<Entitlements> = cachedPrefs()
         .map {
             Entitlements(
                 ownsPro = it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false,
@@ -64,9 +80,16 @@ class BillingRepository(
      * Like [isPro], but null until the stored entitlement has been read, so a gate can tell
      * "not Pro" from "not known yet". Read-only view of the same stored flags.
      */
-    val isProOrUnknown: StateFlow<Boolean?> = dataStore.data
-        .map { (it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false) as Boolean? }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    val isProOrUnknown: StateFlow<Boolean?> = flow<Boolean?> {
+        var seen = false
+        cachedPrefs().collect {
+            seen = true
+            emit(it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false)
+        }
+        // cachedPrefs only ends after a failed read. If nothing was ever read, report "not Pro"
+        // rather than leaving route gates on "unknown" forever.
+        if (!seen) emit(false)
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val prices = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -97,16 +120,49 @@ class BillingRepository(
         started = true
         scope.launch {
             entitlements.map { it.analyticsName }.distinctUntilChanged().collect {
-                analytics.setUserProperty(AnalyticsUserProperties.ENTITLEMENT, it)
+                try {
+                    analytics.setUserProperty(AnalyticsUserProperties.ENTITLEMENT, it)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordSafely(e)
+                }
             }
         }
-        scope.launch { gateway.updates.collect(::onUpdate) }
-        scope.launch { gateway.disconnects.collect { refresh() } }
+        scope.launch {
+            // A failing gateway flow ends here; the cached entitlement stays and refresh() still works.
+            gateway.updates.catch { e ->
+                if (e is CancellationException) throw e
+                recordSafely(e)
+            }.collect(::onUpdate)
+        }
+        scope.launch {
+            gateway.disconnects.catch { e ->
+                if (e is CancellationException) throw e
+                recordSafely(e)
+            }.collect { refresh() }
+        }
         scope.launch { refresh() }
     }
 
-    /** Reconnects if needed, then re-queries product details and owned purchases (both products). */
+    /**
+     * Reconnects if needed, then re-queries product details and owned purchases (both products).
+     * Returns false on any failure, including a throwing gateway: the cached entitlement is kept.
+     */
     suspend fun refresh(): Boolean = refreshLock.withLock {
+        try {
+            doRefresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordSafely(e)
+            // Products with no price yet read as "not available right now" instead of loading forever.
+            unavailableIds.value = unavailableIds.value + ProductIds.ALL.filter { it !in prices.value }
+            false
+        }
+    }
+
+    private suspend fun doRefresh(): Boolean {
         if (!connectWithRetry()) return false
         val loaded = HashMap(loadedProducts)
         val newPrices = HashMap(prices.value)
@@ -136,7 +192,7 @@ class BillingRepository(
             return false
         }
         applyPurchases(owned, revokeIfAbsent = true, source = Source.REFRESH)
-        true
+        return true
     }
 
     /** User-initiated restore: re-checks both products. */
@@ -153,7 +209,14 @@ class BillingRepository(
     /** [trigger] is an enum-like constant (such as `expert_locked`); it is logged on `purchase_started` and `purchase`. */
     fun launchPurchase(activity: Activity, productId: String, trigger: String? = null): Boolean {
         if (trigger != null) purchaseTriggers[productId] = trigger else purchaseTriggers.remove(productId)
-        val launched = gateway.launchPurchase(activity, productId)
+        val launched = try {
+            gateway.launchPurchase(activity, productId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordSafely(e)
+            false
+        }
         if (launched) {
             analytics.logEvent(AnalyticsEvents.PURCHASE_STARTED, productParams(productId))
         } else {
@@ -164,6 +227,16 @@ class BillingRepository(
     }
 
     private suspend fun onUpdate(update: PurchaseUpdate) {
+        try {
+            handleUpdate(update)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordSafely(e)
+        }
+    }
+
+    private suspend fun handleUpdate(update: PurchaseUpdate) {
         when (update) {
             is PurchaseUpdate.Purchases ->
                 applyPurchases(update.purchases, revokeIfAbsent = false, source = Source.PURCHASE_FLOW)

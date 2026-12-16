@@ -24,11 +24,18 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.cancellation.CancellationException
 
 class PlayBillingGateway(
     context: Context,
     private val productIds: List<String> = ProductIds.ALL,
+    /** Receives every exception the Play client throws; the gateway then reports plain failure. */
+    private val onError: (Throwable) -> Unit = {},
 ) : BillingGateway {
+
+    private fun report(e: Throwable) {
+        runCatching { onError(e) }
+    }
 
     private val _updates = MutableSharedFlow<PurchaseUpdate>(extraBufferCapacity = 16)
     override val updates: Flow<PurchaseUpdate> = _updates.asSharedFlow()
@@ -69,7 +76,16 @@ class PlayBillingGateway(
         .enableAutoServiceReconnection()
         .build()
 
-    override suspend fun connect(): Boolean {
+    override suspend fun connect(): Boolean = try {
+        connectOrThrow()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        report(e)
+        false
+    }
+
+    private suspend fun connectOrThrow(): Boolean {
         if (client.isReady) return true
         val done = CompletableDeferred<Boolean>()
         client.startConnection(
@@ -92,10 +108,17 @@ class PlayBillingGateway(
      * for each product in turn) reuses that answer.
      */
     override suspend fun queryProduct(productId: String): ProductResult = loadLock.withLock {
-        val now = SystemClock.elapsedRealtime()
-        val fresh = loadedAtMs != Long.MIN_VALUE && now - loadedAtMs < REUSE_WINDOW_MS && productId in loaded
-        if (!fresh) loadAll()
-        loaded[productId]?.result ?: ProductResult.Failed
+        try {
+            val now = SystemClock.elapsedRealtime()
+            val fresh = loadedAtMs != Long.MIN_VALUE && now - loadedAtMs < REUSE_WINDOW_MS && productId in loaded
+            if (!fresh) loadAll()
+            loaded[productId]?.result ?: ProductResult.Failed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            report(e)
+            ProductResult.Failed
+        }
     }
 
     private suspend fun loadAll() {
@@ -152,7 +175,16 @@ class PlayBillingGateway(
         launchable = usable
     }
 
-    override suspend fun queryPurchases(): List<OwnedPurchase>? {
+    override suspend fun queryPurchases(): List<OwnedPurchase>? = try {
+        queryPurchasesOrThrow()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        report(e)
+        null
+    }
+
+    private suspend fun queryPurchasesOrThrow(): List<OwnedPurchase>? {
         val result = client.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
         )
@@ -162,7 +194,14 @@ class PlayBillingGateway(
             .map { it.toOwned() }
     }
 
-    override fun launchPurchase(activity: Activity, productId: String): Boolean {
+    override fun launchPurchase(activity: Activity, productId: String): Boolean = try {
+        launchPurchaseOrThrow(activity, productId)
+    } catch (e: Exception) {
+        report(e)
+        false
+    }
+
+    private fun launchPurchaseOrThrow(activity: Activity, productId: String): Boolean {
         val product = launchable[productId] ?: return false
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(
@@ -178,11 +217,16 @@ class PlayBillingGateway(
             BillingClient.BillingResponseCode.OK
     }
 
-    override suspend fun acknowledge(token: String): Boolean {
+    override suspend fun acknowledge(token: String): Boolean = try {
         val result = client.acknowledgePurchase(
             AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build(),
         )
-        return result.responseCode == BillingClient.BillingResponseCode.OK
+        result.responseCode == BillingClient.BillingResponseCode.OK
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        report(e)
+        false
     }
 
     private companion object {

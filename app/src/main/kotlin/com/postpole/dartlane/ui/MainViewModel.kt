@@ -9,8 +9,10 @@ import com.postpole.dartlane.data.ThemeMode
 import com.postpole.dartlane.ui.theme.BoardTheme
 import com.postpole.dartlane.ui.theme.BoardThemeController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
@@ -33,6 +35,13 @@ class MainViewModel @Inject constructor(
 
     val theme: StateFlow<ThemeState> =
         combine(settings.themeMode, settings.dynamicColor, boardThemes.effective, ::ThemeState)
+            .catch { e ->
+                // Reads are already guarded in the repositories; this keeps the activity-level
+                // collector from ever crashing, falling back to the default theme.
+                if (e is CancellationException) throw e
+                runCatching { analytics.recordNonFatal(e) }
+                emit(ThemeState())
+            }
             .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeState())
 
     /** Pro ownership for route gates; null until it has been read. */
