@@ -1,6 +1,15 @@
 package com.postpole.dartlane.data
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.postpole.dartlane.FlakyReadDataStore
 import com.postpole.dartlane.ThrowingDataStore
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import com.postpole.dartlane.ThrowingGateway
 import com.postpole.dartlane.ads.RecordingAnalytics
 import com.postpole.dartlane.ads.NoProPromptSignals
@@ -35,6 +44,8 @@ class CrashSafetyReadsTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private val analytics = RecordingAnalytics()
 
+    @get:Rule val tmp = TemporaryFolder()
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -47,6 +58,33 @@ class CrashSafetyReadsTest {
         assertTrue(repo.soundEnabled.first())
         assertFalse(repo.tipSeen(1).first())
         assertEquals(5, analytics.nonFatals.size)
+    }
+
+    @Test fun settingsRead_keepsObservingAfterFailedRead_soLaterWritesShow() = runTest {
+        val storeScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val store = FlakyReadDataStore(
+            PreferenceDataStoreFactory.create(scope = storeScope) { File(tmp.root, "s.preferences_pb") },
+        )
+        store.failReads = true
+        val repo = SettingsRepository(store, analytics, readRetries = 3, readRetryDelayMs = 1)
+        val seen = mutableListOf<ThemeMode>()
+        // A foreground job: advanceUntilIdle skips the delays of backgroundScope work.
+        val job = launch { repo.themeMode.collect { seen += it } }
+        try {
+            runCurrent()
+            assertEquals(listOf(ThemeMode.SYSTEM), seen)
+            store.failReads = false
+            advanceUntilIdle() // the retry re-subscribes to the real store
+            store.data.first() // real file IO happens off the test scheduler; wait for it
+            advanceUntilIdle()
+            assertEquals(listOf(ThemeMode.SYSTEM, ThemeMode.SYSTEM), seen)
+            repo.setThemeMode(ThemeMode.DARK)
+            advanceUntilIdle()
+            assertEquals(ThemeMode.DARK, seen.last())
+            assertTrue(analytics.nonFatals.isNotEmpty())
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test fun settingsRead_cancellationPropagates() = runTest {

@@ -10,12 +10,10 @@ import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.NoOpAnalytics
 import com.postpole.dartlane.ui.theme.BoardTheme
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.Currency
 import java.util.Locale
-import kotlin.coroutines.cancellation.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -50,16 +48,25 @@ interface BoardThemeStore {
 }
 
 @Singleton
-class SettingsRepository @Inject constructor(
+class SettingsRepository internal constructor(
     private val dataStore: DataStore<Preferences>,
     private val analytics: Analytics = NoOpAnalytics,
+    private val readRetries: Int = 5,
+    private val readRetryDelayMs: Long = 1_000,
 ) : GameSettings, BoardThemeStore {
+    /** The constructor Hilt uses; the retry tuning above is only overridden by tests. */
+    @Inject constructor(dataStore: DataStore<Preferences>, analytics: Analytics) :
+        this(dataStore, analytics, 5, 1_000)
+
     /**
      * Every read goes through here: a failed DataStore read is recorded as a non-fatal and then reads
-     * as "nothing stored", so each setting shows its default instead of crashing a collector.
+     * as "nothing stored", so each setting shows its default instead of crashing a collector. The read
+     * is then retried with backoff, so later writes show up once storage recovers.
      */
-    private val prefs: Flow<Preferences> = dataStore.data.catch { e ->
-        if (e is CancellationException) throw e
+    private val prefs: Flow<Preferences> = dataStore.data.retryReads(
+        maxRetries = readRetries,
+        initialDelayMs = readRetryDelayMs,
+    ) { e ->
         runCatching { analytics.recordNonFatal(e) }
         emit(emptyPreferences())
     }

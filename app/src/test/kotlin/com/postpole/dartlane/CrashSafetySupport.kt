@@ -18,12 +18,26 @@ class ThrowingDataStore(private val error: Throwable = java.io.IOException("disk
     override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = throw error
 }
 
+/** Wraps [delegate]; while [failReads] is true, collecting `data` throws. Writes always go through. */
+class FlakyReadDataStore(private val delegate: DataStore<Preferences>) : DataStore<Preferences> {
+    @Volatile var failReads = false
+
+    override val data: Flow<Preferences> = flow {
+        if (failReads) throw java.io.IOException("read failed")
+        delegate.data.collect { emit(it) }
+    }
+
+    override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+        delegate.updateData(transform)
+}
+
 /** A gateway that answers normally except where an `*Error` is set, which is then thrown. */
 class ThrowingGateway : BillingGateway {
     var connectError: Throwable? = null
     var productError: Throwable? = null
     var purchasesError: Throwable? = null
     var launchError: Throwable? = null
+    var purchases: List<OwnedPurchase> = emptyList()
 
     override val updates: Flow<PurchaseUpdate> = emptyFlow()
     override val disconnects: Flow<Unit> = emptyFlow()
@@ -40,7 +54,7 @@ class ThrowingGateway : BillingGateway {
 
     override suspend fun queryPurchases(): List<OwnedPurchase>? {
         purchasesError?.let { throw it }
-        return emptyList()
+        return purchases
     }
 
     override fun launchPurchase(activity: Activity, productId: String): Boolean {

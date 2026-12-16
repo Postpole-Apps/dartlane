@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import com.postpole.dartlane.FlakyReadDataStore
 import com.postpole.dartlane.ThrowingDataStore
 import com.postpole.dartlane.ThrowingGateway
 import com.postpole.dartlane.ads.RecordingAnalytics
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,6 +118,53 @@ class BillingCrashSafetyTest {
         } catch (e: CancellationException) {
             assertTrue(analytics.nonFatals.isEmpty())
         }
+    }
+
+    private fun TestScope.flakyStore(): Pair<FlakyReadDataStore, CoroutineScope> {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val real = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "flaky.preferences_pb") }
+        return FlakyReadDataStore(real) to scope
+    }
+
+    @Test fun readFails_thenRecovers_retryRestoresCachedPro() = runTest {
+        val (store, scope) = flakyStore()
+        store.edit { it[booleanPreferencesKey("owns_pro")] = true }
+        store.failReads = true
+        val repo = BillingRepository(
+            gateway, store, scope, log = {}, analytics = analytics, readRetries = 3, readRetryDelayMs = 1,
+        )
+        runCurrent()
+        assertFalse(repo.entitlements.value.isPro)
+        assertEquals(false, repo.isProOrUnknown.value)
+        store.failReads = false
+        advanceUntilIdle() // the retry re-subscribes to the real store
+        store.data.first() // real file IO happens off the test scheduler; wait for it
+        advanceUntilIdle()
+        assertTrue(repo.entitlements.value.isPro)
+        assertEquals(true, repo.isProOrUnknown.value)
+        assertTrue(analytics.nonFatals.isNotEmpty())
+    }
+
+    @Test fun readFails_thenPurchaseIsApplied_updatesEntitlements() = runTest {
+        val (store, scope) = flakyStore()
+        store.failReads = true
+        val repo = BillingRepository(
+            gateway, store, scope, maxConnectAttempts = 1, initialBackoffMs = 1, log = {},
+            analytics = analytics, readRetries = 1, readRetryDelayMs = 1,
+        )
+        advanceUntilIdle() // retries exhausted: the read collectors have ended
+        assertFalse(repo.entitlements.value.isPro)
+        assertEquals(false, repo.isProOrUnknown.value)
+
+        store.failReads = false
+        gateway.purchases = listOf(
+            OwnedPurchase("token", PurchaseStatus.PURCHASED, acknowledged = true, productIds = listOf(ProductIds.PRO)),
+        )
+        assertTrue(repo.refresh())
+        advanceUntilIdle()
+        assertTrue(repo.entitlements.value.isPro)
+        assertTrue(repo.isPro.value)
+        assertEquals(true, repo.isProOrUnknown.value)
     }
 
     @Test fun failingEntitlementRead_recordsNonFatal_andFallsBackToNotPro() = runTest {

@@ -6,11 +6,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import com.postpole.dartlane.analytics.Analytics
 import com.postpole.dartlane.analytics.AnalyticsEvents
 import com.postpole.dartlane.analytics.AnalyticsParams
 import com.postpole.dartlane.analytics.AnalyticsUserProperties
 import com.postpole.dartlane.analytics.NoOpAnalytics
+import com.postpole.dartlane.data.retryReads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -18,12 +20,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +50,8 @@ class BillingRepository(
     private val acknowledgeBackoffMs: Long = 500,
     private val log: (String) -> Unit = { Log.w("BillingRepository", it) },
     private val analytics: Analytics = NoOpAnalytics,
+    private val readRetries: Int = 5,
+    private val readRetryDelayMs: Long = 1_000,
 ) {
     private enum class Source { PURCHASE_FLOW, REFRESH }
 
@@ -52,26 +59,35 @@ class BillingRepository(
     private var loadedProducts: Map<String, ProductResult.Loaded> = emptyMap()
 
     /**
-     * The stored entitlement cache. A failed read is recorded and ends the flow, so the last cached
-     * value stays in the state flows below; the next refresh still writes through [dataStore].
+     * The stored entitlement cache. A failed read is recorded and retried with backoff, so the last
+     * cached value stays meanwhile and later writes show up once storage recovers. [onFailure] may emit
+     * a fallback.
      */
-    private fun cachedPrefs(): Flow<Preferences> = dataStore.data.catch { e ->
-        if (e is CancellationException) throw e
-        recordSafely(e)
-    }
+    private fun cachedPrefs(onFailure: suspend FlowCollector<Preferences>.() -> Unit = {}): Flow<Preferences> =
+        dataStore.data.retryReads(maxRetries = readRetries, initialDelayMs = readRetryDelayMs) { e ->
+            recordSafely(e)
+            onFailure()
+        }
 
     private fun recordSafely(e: Throwable) {
         runCatching { analytics.recordNonFatal(e) }
     }
 
-    val entitlements: StateFlow<Entitlements> = cachedPrefs()
-        .map {
+    /**
+     * Entitlements this repository wrote itself (after a successful [dataStore] edit). Merged into the
+     * flows below so a purchase or restore shows even if reading the store back keeps failing.
+     */
+    private val written = MutableStateFlow<Entitlements?>(null)
+
+    val entitlements: StateFlow<Entitlements> = merge(
+        cachedPrefs().map {
             Entitlements(
                 ownsPro = it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false,
                 ownsRemoveAds = it[OWNS_REMOVE_ADS] ?: false,
             )
-        }
-        .stateIn(scope, SharingStarted.Eagerly, Entitlements())
+        },
+        written.filterNotNull(),
+    ).stateIn(scope, SharingStarted.Eagerly, Entitlements())
 
     val isPro: StateFlow<Boolean> = entitlements.map { it.isPro }
         .stateIn(scope, SharingStarted.Eagerly, false)
@@ -80,16 +96,23 @@ class BillingRepository(
      * Like [isPro], but null until the stored entitlement has been read, so a gate can tell
      * "not Pro" from "not known yet". Read-only view of the same stored flags.
      */
-    val isProOrUnknown: StateFlow<Boolean?> = flow<Boolean?> {
-        var seen = false
-        cachedPrefs().collect {
-            seen = true
-            emit(it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false)
-        }
-        // cachedPrefs only ends after a failed read. If nothing was ever read, report "not Pro"
-        // rather than leaving route gates on "unknown" forever.
-        if (!seen) emit(false)
-    }.stateIn(scope, SharingStarted.Eagerly, null)
+    val isProOrUnknown: StateFlow<Boolean?> = merge(
+        flow<Boolean?> {
+            var seen = false
+            // If nothing was ever read, a failure reports "not Pro" rather than leaving route gates on
+            // "unknown" forever; the retried read then corrects it.
+            cachedPrefs {
+                if (!seen) {
+                    seen = true
+                    emit(emptyPreferences())
+                }
+            }.collect {
+                seen = true
+                emit(it[OWNS_PRO] ?: it[LEGACY_IS_PRO] ?: false)
+            }
+        },
+        written.filterNotNull().map<Entitlements, Boolean?> { it.ownsPro },
+    ).stateIn(scope, SharingStarted.Eagerly, null)
 
     private val prices = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -269,6 +292,7 @@ class BillingRepository(
                 it[OWNS_REMOVE_ADS] = nowRemoveAds
                 it.remove(LEGACY_IS_PRO)
             }
+            written.value = Entitlements(ownsPro = nowPro, ownsRemoveAds = nowRemoveAds)
         }
         if (nowPro && !wasPro) logPurchaseEvent(ProductIds.PRO, source)
         if (nowRemoveAds && !wasRemoveAds) logPurchaseEvent(ProductIds.REMOVE_ADS, source)
