@@ -3,6 +3,8 @@
     <string name="app_name">Dartlane</string>
     <string name="levels_title">Levels</string>
     <string name="levels_loading">Loading levels…</string>
+    <string name="levels_load_failed">Couldn\'t load your progress.</string>
+    <string name="levels_retry">Retry</string>
     <string name="game_title_format">Level %1$d</string>
     <plurals name="darts_left">
         <item quantity="one">%1$d dart left</item>

@@ -146,7 +146,7 @@ fun GameScreen(
     val current = state
     LaunchedEffect(current?.reviewRequested) {
         if (current?.reviewRequested == true) {
-            context.findActivity()?.let { launchInAppReview(it) }
+            context.findActivity()?.let { launchInAppReview(it, viewModel::onReviewError) }
             viewModel.onReviewHandled()
         }
     }

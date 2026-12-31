@@ -363,6 +363,11 @@ class GameViewModel @Inject constructor(
         viewModelScope.launch { saveNow() }
     }
 
+    /** The Play review sheet failed to open: recorded, never shown to the player. */
+    fun onReviewError(e: Throwable) {
+        runCatching { analytics.recordNonFatal(e) }
+    }
+
     fun onReviewHandled() {
         reviewRequested = false
         publish()

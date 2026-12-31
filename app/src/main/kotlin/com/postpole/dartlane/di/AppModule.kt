@@ -51,6 +51,8 @@ import com.postpole.dartlane.data.ProgressRepository
 import com.postpole.dartlane.engine.Track
 import com.postpole.dartlane.ui.game.LevelFlowHooks
 import com.postpole.dartlane.ui.stats.StatsSource
+import com.postpole.dartlane.ui.levels.LevelsSource
+import com.postpole.dartlane.analytics.safeScope
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -94,6 +96,14 @@ object AppModule {
         object : StatsSource {
             override fun resultsFor(track: Track) = progress.resultsFor(track)
             override val isPro = billing.isPro
+        }
+
+    @Provides
+    fun provideLevelsSource(progress: ProgressRepository): LevelsSource =
+        object : LevelsSource {
+            override fun currentLevelFor(track: Track) = progress.currentLevelFor(track)
+            override fun resultsFor(track: Track) = progress.resultsFor(track)
+            override fun savedGameLevelFor(track: Track) = progress.savedGameLevelFor(track)
         }
 
     @Provides
@@ -229,8 +239,8 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideBillingGateway(@ApplicationContext context: Context): BillingGateway =
-        PlayBillingGateway(context)
+    fun provideBillingGateway(@ApplicationContext context: Context, analytics: Analytics): BillingGateway =
+        PlayBillingGateway(context, onError = analytics::recordNonFatal)
 
     @Provides
     @Singleton
@@ -241,7 +251,7 @@ object AppModule {
     ): BillingRepository = BillingRepository(
         gateway = gateway,
         dataStore = dataStore,
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        scope = safeScope(analytics),
         analytics = analytics,
     )
 
