@@ -147,6 +147,14 @@ android {
     }
 }
 
+// Store images are only (re)written when asked: ./gradlew testDebugUnitTest --tests "*StoreAssetsTest" -PstoreAssets=true
+tasks.withType<Test>().configureEach {
+    if (providers.gradleProperty("storeAssets").isPresent) {
+        systemProperty("storeAssets.dir", rootProject.file("docs/store").absolutePath)
+        outputs.upToDateWhen { false }
+    }
+}
+
 kotlin {
     jvmToolchain(21)
 }
